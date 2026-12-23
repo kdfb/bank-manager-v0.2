@@ -1569,4 +1569,147 @@ body {
   }
 }
 
+/* P5 Panic & Robbery */
+.p5-hud {
+  flex-wrap: wrap;
+}
+
+.p5-modal-wrap {
+  display: none;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  pointer-events: auto;
+}
+
+.p5-report-card {
+  display: flex;
+  flex-direction: column;
+  width: min(500px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.p5-dock {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  max-width: calc(100% - 124px);
+  align-self: flex-start;
+  pointer-events: none;
+}
+
+.p5-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+
+.p5-levers,
+.p5-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.p5-lever {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 8px;
+  background: var(--parchment);
+  border: 2px solid var(--ink);
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.p5-step {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+
+.p5-sec-btn,
+.p5-beat-btn,
+.p5-act-btn {
+  padding: 6px 8px;
+  font-size: 10px;
+  min-height: 30px;
+  flex-shrink: 0;
+}
+
+.p5-beat-boom {
+  background: linear-gradient(180deg, var(--brass-light) 0%, var(--brass-mid) 100%);
+  color: var(--ink);
+}
+
+.p5-beat-run {
+  background: linear-gradient(180deg, #e09648 0%, #b36624 100%);
+  color: var(--ink);
+}
+
+.p5-beat-rob {
+  background: linear-gradient(180deg, #c2514d 0%, #8a3236 100%);
+  color: var(--parchment);
+}
+
+@media (max-width: 860px) {
+  .p5-dock {
+    max-width: 100%;
+    padding-bottom: 30px;
+  }
+
+  .p5-bar-row {
+    flex-wrap: nowrap;
+  }
+}
+
+@media (max-height: 500px) {
+  .p5-dock {
+    max-width: calc(100% - 122px);
+    padding-bottom: 0;
+    gap: 3px;
+  }
+
+  .p5-bar-row {
+    flex-wrap: nowrap;
+  }
+
+  .p5-lever {
+    font-size: 9px;
+    padding: 1px 4px 1px 6px;
+  }
+
+  .p5-step {
+    min-width: 22px;
+    min-height: 22px;
+    padding: 1px 4px;
+    font-size: 11px;
+  }
+
+  .p5-sec-btn,
+  .p5-beat-btn,
+  .p5-act-btn {
+    padding: 4px 6px;
+    min-height: 26px;
+    font-size: 9px;
+  }
+}
+
+
 

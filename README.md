@@ -24,7 +24,7 @@ Instead of guessing how five distinct mechanics should blend, `src/prototypes/` 
 | **P2** | The Loan Officer's Desk | Loan risk, reputation & customer memory | Ready |
 | **P3** | Blueprint & Floor Flow | Grid placement, pathfinding & vault distance | Ready |
 | **P4** | Delegation & Throughput | Staff hiring, queue routing & optional metrics | Ready |
-| **P5** | Panic & Ledger | Reserves, interest rates, bank run & robbery beats | Planned |
+| **P5** | Panic & Ledger | Reserves, interest rates, bank run & robbery beats | Ready |
 
 ## Locked Technical Decisions
 

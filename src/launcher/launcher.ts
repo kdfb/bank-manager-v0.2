@@ -47,6 +47,7 @@ export class PrototypeLabApp {
   private zoomDockEl: HTMLElement | null = null;
   private offZoomChange: (() => void) | null = null;
   private selectedId: string =
+    PROTOTYPES[5]?.meta.id ??
     PROTOTYPES[4]?.meta.id ??
     PROTOTYPES[3]?.meta.id ??
     PROTOTYPES[2]?.meta.id ??
