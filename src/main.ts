@@ -17,9 +17,37 @@ function bootstrap(): void {
   const sfx = new SfxPlayer();
   const app = new PrototypeLabApp({ surface, input, sfx });
 
+  let showedError = false;
+  const showError = (err: unknown): void => {
+    if (showedError) return;
+    showedError = true;
+    const msg = err instanceof Error ? err.message : String(err);
+    const banner = document.createElement('div');
+    banner.className = 'sandbox-hint';
+    banner.style.position = 'fixed';
+    banner.style.left = '12px';
+    banner.style.right = '12px';
+    banner.style.bottom = '48px';
+    banner.style.zIndex = '999';
+    banner.textContent = `Render error: ${msg}`;
+    document.body.appendChild(banner);
+  };
+
   const loop = new FixedLoop({
-    update: (dt) => app.update(dt),
-    render: () => app.render(loop.fps),
+    update: (dt) => {
+      try {
+        app.update(dt);
+      } catch (err) {
+        showError(err);
+      }
+    },
+    render: () => {
+      try {
+        app.render(loop.fps);
+      } catch (err) {
+        showError(err);
+      }
+    },
   });
   loop.start();
 

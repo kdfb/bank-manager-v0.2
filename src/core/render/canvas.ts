@@ -5,14 +5,14 @@ const SCALE_KEY = 'bm_v02_scale_mode';
 
 /**
  * Pixel-crisp 640×360 HTML5 Canvas surface.
- * All simulation draws into a fixed offscreen buffer and blits with nearest-neighbor scaling.
+ * Renders directly onto the single visible 640×360 canvas and lets CSS scale it cleanly,
+ * avoiding offscreen-blit and `{ alpha: false }` compositor bugs on mobile WebViews.
  */
 export class PixelCanvas {
   readonly displayCanvas: HTMLCanvasElement;
-  readonly bufferCanvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
-  private readonly displayCtx: CanvasRenderingContext2D;
   private readonly container: HTMLElement;
+  private readonly resizeObserver: ResizeObserver | null;
   private scaleMode: ScaleMode;
   private currentScale = 1;
 
@@ -20,16 +20,12 @@ export class PixelCanvas {
     this.displayCanvas = canvas;
     this.container = container;
 
-    const displayCtx = canvas.getContext('2d', { alpha: false });
-    if (!displayCtx) throw new Error('Could not initialize 2D display canvas context.');
-    this.displayCtx = displayCtx;
+    this.displayCanvas.width = VIRTUAL_WIDTH;
+    this.displayCanvas.height = VIRTUAL_HEIGHT;
 
-    this.bufferCanvas = document.createElement('canvas');
-    this.bufferCanvas.width = VIRTUAL_WIDTH;
-    this.bufferCanvas.height = VIRTUAL_HEIGHT;
-    const bufferCtx = this.bufferCanvas.getContext('2d', { alpha: false });
-    if (!bufferCtx) throw new Error('Could not initialize 2D offscreen buffer context.');
-    this.ctx = bufferCtx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not initialize 2D canvas context.');
+    this.ctx = ctx;
     this.ctx.imageSmoothingEnabled = false;
 
     try {
@@ -40,7 +36,16 @@ export class PixelCanvas {
     }
 
     window.addEventListener('resize', this.resize);
+    window.addEventListener('orientationchange', this.resize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(container);
+    } else {
+      this.resizeObserver = null;
+    }
+
     this.resize();
+    window.setTimeout(this.resize, 0);
   }
 
   getScaleMode(): ScaleMode {
@@ -63,8 +68,9 @@ export class PixelCanvas {
   }
 
   resize = (): void => {
-    const availW = Math.max(320, this.container.clientWidth);
-    const availH = Math.max(180, this.container.clientHeight);
+    const rect = this.container.getBoundingClientRect();
+    const availW = Math.max(240, (rect.width || window.innerWidth || VIRTUAL_WIDTH) - 12);
+    const availH = Math.max(135, (rect.height || window.innerHeight || VIRTUAL_HEIGHT) - 12);
     const fitScale = Math.min(availW / VIRTUAL_WIDTH, availH / VIRTUAL_HEIGHT);
 
     if (this.scaleMode === 'integer' && fitScale >= 1) {
@@ -73,33 +79,21 @@ export class PixelCanvas {
       this.currentScale = fitScale;
     }
 
-    const cssW = Math.floor(VIRTUAL_WIDTH * this.currentScale);
-    const cssH = Math.floor(VIRTUAL_HEIGHT * this.currentScale);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = Math.max(240, Math.floor(VIRTUAL_WIDTH * this.currentScale));
+    const cssH = Math.max(135, Math.floor(VIRTUAL_HEIGHT * this.currentScale));
 
     this.displayCanvas.style.width = `${cssW}px`;
     this.displayCanvas.style.height = `${cssH}px`;
-    this.displayCanvas.width = Math.max(VIRTUAL_WIDTH, Math.round(cssW * dpr));
-    this.displayCanvas.height = Math.max(VIRTUAL_HEIGHT, Math.round(cssH * dpr));
-    this.displayCtx.imageSmoothingEnabled = false;
+    this.ctx.imageSmoothingEnabled = false;
   };
 
   present(): void {
-    this.displayCtx.imageSmoothingEnabled = false;
-    this.displayCtx.drawImage(
-      this.bufferCanvas,
-      0,
-      0,
-      VIRTUAL_WIDTH,
-      VIRTUAL_HEIGHT,
-      0,
-      0,
-      this.displayCanvas.width,
-      this.displayCanvas.height,
-    );
+    // Rendering already targets the visible 640×360 canvas directly.
   }
 
   destroy(): void {
     window.removeEventListener('resize', this.resize);
+    window.removeEventListener('orientationchange', this.resize);
+    this.resizeObserver?.disconnect();
   }
 }

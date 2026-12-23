@@ -45,6 +45,7 @@ export class PrototypeLabApp {
   private showLauncher(): void {
     this.teardownActive();
     this.uiLayer.innerHTML = '';
+    document.getElementById('app')?.classList.add('launcher-open');
 
     const overlay = document.createElement('section');
     overlay.className = 'launcher-overlay';
@@ -204,6 +205,7 @@ export class PrototypeLabApp {
     this.offMenuKey = null;
     this.overlayEl?.remove();
     this.overlayEl = null;
+    document.getElementById('app')?.classList.remove('launcher-open');
   }
 
   private teardownActive(): void {
