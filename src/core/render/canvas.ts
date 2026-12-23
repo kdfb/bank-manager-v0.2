@@ -2,6 +2,10 @@ import type { ScaleMode } from '../engine/types.ts';
 import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../theme/palette.ts';
 
 const SCALE_KEY = 'bm_v02_scale_mode';
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 3.5;
+
+export type ZoomChangeHandler = (zoom: number) => void;
 
 /**
  * Pixel-crisp 640×360 HTML5 Canvas surface.
@@ -11,10 +15,15 @@ const SCALE_KEY = 'bm_v02_scale_mode';
 export class PixelCanvas {
   readonly displayCanvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
-  private readonly container: HTMLElement;
+  readonly container: HTMLElement;
   private readonly resizeObserver: ResizeObserver | null;
+  private readonly zoomListeners = new Set<ZoomChangeHandler>();
   private scaleMode: ScaleMode;
+  private baseScale = 1;
   private currentScale = 1;
+  private zoom = 1;
+  private panX = 0;
+  private panY = 0;
 
   constructor(canvas: HTMLCanvasElement, container: HTMLElement) {
     this.displayCanvas = canvas;
@@ -56,6 +65,50 @@ export class PixelCanvas {
     return this.currentScale;
   }
 
+  getZoom(): number {
+    return this.zoom;
+  }
+
+  onZoomChange(handler: ZoomChangeHandler): () => void {
+    this.zoomListeners.add(handler);
+    return () => this.zoomListeners.delete(handler);
+  }
+
+  setZoom(nextZoom: number): number {
+    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(nextZoom * 100) / 100));
+    if (Math.abs(clamped - this.zoom) < 0.001) return this.zoom;
+    this.zoom = clamped;
+    if (this.zoom <= 1) {
+      this.panX = 0;
+      this.panY = 0;
+    }
+    this.applyTransform();
+    for (const listener of this.zoomListeners) listener(this.zoom);
+    return this.zoom;
+  }
+
+  zoomBy(delta: number): number {
+    return this.setZoom(this.zoom + delta);
+  }
+
+  panBy(dx: number, dy: number): void {
+    if (this.zoom <= 1.01) return;
+    this.panX += dx;
+    this.panY += dy;
+    this.applyTransform();
+  }
+
+  resetView(): void {
+    const changed = this.zoom !== 1;
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this.applyTransform();
+    if (changed) {
+      for (const listener of this.zoomListeners) listener(this.zoom);
+    }
+  }
+
   toggleScaleMode(): ScaleMode {
     this.scaleMode = this.scaleMode === 'integer' ? 'fit' : 'integer';
     try {
@@ -74,18 +127,36 @@ export class PixelCanvas {
     const fitScale = Math.min(availW / VIRTUAL_WIDTH, availH / VIRTUAL_HEIGHT);
 
     if (this.scaleMode === 'integer' && fitScale >= 1) {
-      this.currentScale = Math.floor(fitScale);
+      this.baseScale = Math.floor(fitScale);
     } else {
-      this.currentScale = fitScale;
+      this.baseScale = fitScale;
     }
+    this.applyTransform();
+  };
 
-    const cssW = Math.max(240, Math.floor(VIRTUAL_WIDTH * this.currentScale));
-    const cssH = Math.max(135, Math.floor(VIRTUAL_HEIGHT * this.currentScale));
+  private applyTransform(): void {
+    const rect = this.container.getBoundingClientRect();
+    const viewW = rect.width || window.innerWidth || VIRTUAL_WIDTH;
+    const viewH = rect.height || window.innerHeight || VIRTUAL_HEIGHT;
+
+    this.currentScale = this.baseScale * this.zoom;
+    const cssW = Math.max(160, Math.floor(VIRTUAL_WIDTH * this.currentScale));
+    const cssH = Math.max(90, Math.floor(VIRTUAL_HEIGHT * this.currentScale));
+
+    // Clamp panning so the bank stays comfortably within reach when zoomed in
+    const maxPanX = Math.max(0, (cssW - viewW) * 0.5 + 48);
+    const maxPanY = Math.max(0, (cssH - viewH) * 0.5 + 48);
+    this.panX = Math.max(-maxPanX, Math.min(maxPanX, this.panX));
+    this.panY = Math.max(-maxPanY, Math.min(maxPanY, this.panY));
 
     this.displayCanvas.style.width = `${cssW}px`;
     this.displayCanvas.style.height = `${cssH}px`;
+    this.displayCanvas.style.transform =
+      this.panX !== 0 || this.panY !== 0
+        ? `translate3d(${Math.round(this.panX)}px, ${Math.round(this.panY)}px, 0)`
+        : 'none';
     this.ctx.imageSmoothingEnabled = false;
-  };
+  }
 
   present(): void {
     // Rendering already targets the visible 640×360 canvas directly.
@@ -95,5 +166,6 @@ export class PixelCanvas {
     window.removeEventListener('resize', this.resize);
     window.removeEventListener('orientationchange', this.resize);
     this.resizeObserver?.disconnect();
+    this.zoomListeners.clear();
   }
 }

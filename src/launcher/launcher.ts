@@ -24,6 +24,8 @@ export class PrototypeLabApp {
 
   private activeHandle: PrototypeHandle | null = null;
   private overlayEl: HTMLElement | null = null;
+  private zoomDockEl: HTMLElement | null = null;
+  private offZoomChange: (() => void) | null = null;
   private selectedId: string = PROTOTYPES[1]?.meta.id ?? PROTOTYPES[0]!.meta.id;
   private offMenuKey: (() => void) | null = null;
 
@@ -44,6 +46,8 @@ export class PrototypeLabApp {
 
   private showLauncher(): void {
     this.teardownActive();
+    this.surface.resetView();
+    this.input.setZoomKeysEnabled(false);
     this.uiLayer.innerHTML = '';
     document.getElementById('app')?.classList.add('launcher-open');
 
@@ -189,15 +193,59 @@ export class PrototypeLabApp {
     });
   }
 
+  private mountZoomDock(): void {
+    this.unmountZoomDock();
+    const dock = document.createElement('div');
+    dock.className = 'zoom-dock';
+    dock.setAttribute('aria-label', 'Zoom controls');
+    dock.innerHTML = `
+      <button type="button" class="wood-btn zoom-btn" id="btn-zoom-out" title="Zoom out (-)" aria-label="Zoom out">-</button>
+      <button type="button" class="wood-btn zoom-readout" id="btn-zoom-reset" title="Reset zoom (0)">100%</button>
+      <button type="button" class="wood-btn zoom-btn" id="btn-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    `;
+    document.getElementById('app')?.appendChild(dock);
+    this.zoomDockEl = dock;
+
+    const readout = dock.querySelector<HTMLButtonElement>('#btn-zoom-reset');
+    const syncLabel = (zoom: number): void => {
+      if (readout) readout.textContent = `${Math.round(zoom * 100)}%`;
+    };
+    syncLabel(this.surface.getZoom());
+
+    this.offZoomChange = this.surface.onZoomChange(syncLabel);
+
+    dock.querySelector('#btn-zoom-out')?.addEventListener('click', () => {
+      this.sfx.playClick();
+      this.surface.zoomBy(-0.25);
+    });
+    dock.querySelector('#btn-zoom-in')?.addEventListener('click', () => {
+      this.sfx.playClick();
+      this.surface.zoomBy(0.25);
+    });
+    readout?.addEventListener('click', () => {
+      this.sfx.playClick();
+      this.surface.resetView();
+    });
+  }
+
+  private unmountZoomDock(): void {
+    this.offZoomChange?.();
+    this.offZoomChange = null;
+    this.zoomDockEl?.remove();
+    this.zoomDockEl = null;
+  }
+
   private launchPrototype(definition: PrototypeDefinition): void {
     if (!definition.mount) return;
     this.teardownLauncher();
+    this.input.setZoomKeysEnabled(true);
     this.activeHandle = definition.mount({
       surface: this.surface,
       input: this.input,
       sfx: this.sfx,
       onExit: () => this.showLauncher(),
     });
+    this.mountZoomDock();
   }
 
   private teardownLauncher(): void {
@@ -209,6 +257,7 @@ export class PrototypeLabApp {
   }
 
   private teardownActive(): void {
+    this.unmountZoomDock();
     this.activeHandle?.destroy();
     this.activeHandle = null;
   }

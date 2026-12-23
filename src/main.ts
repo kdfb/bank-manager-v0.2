@@ -14,6 +14,7 @@ function bootstrap(): void {
 
   const surface = new PixelCanvas(canvas, stageWrap);
   const input = new InputManager(canvas);
+  input.attachSurface(surface);
   const sfx = new SfxPlayer();
   const app = new PrototypeLabApp({ surface, input, sfx });
 
