@@ -46,7 +46,8 @@ export class PrototypeLabApp {
   private overlayEl: HTMLElement | null = null;
   private zoomDockEl: HTMLElement | null = null;
   private offZoomChange: (() => void) | null = null;
-  private selectedId: string = PROTOTYPES[2]?.meta.id ?? PROTOTYPES[1]?.meta.id ?? PROTOTYPES[0]!.meta.id;
+  private selectedId: string =
+    PROTOTYPES[3]?.meta.id ?? PROTOTYPES[2]?.meta.id ?? PROTOTYPES[1]?.meta.id ?? PROTOTYPES[0]!.meta.id;
   private offMenuKey: (() => void) | null = null;
 
   constructor(deps: AppControllerDeps) {

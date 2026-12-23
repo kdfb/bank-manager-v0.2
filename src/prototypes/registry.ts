@@ -2,27 +2,13 @@ import type { PrototypeDefinition } from '../core/engine/types.ts';
 import { p0Sandbox } from './p0-sandbox/index.ts';
 import { p1TellerRush } from './p1-teller-rush/index.ts';
 import { p2LoanDesk } from './p2-loan-desk/index.ts';
+import { p3FloorFlow } from './p3-floor-flow/index.ts';
 
 export const PROTOTYPES: readonly PrototypeDefinition[] = [
   p0Sandbox,
   p1TellerRush,
   p2LoanDesk,
-  {
-    meta: {
-      id: 'p3-floor-flow',
-      code: 'P3',
-      title: 'Blueprint & Flow',
-      pillar: 'Spatial Layout',
-      question: 'Does moving the safe, benches, and counters visibly reshape throughput and robbery safety?',
-      scope: [
-        'Grid-snapping placement, demolish/refund, and walkable pathfinding',
-        'Live overlays for queue spillover, vault trip time, and guard sightlines',
-        'Placeable tellers, benches, stove, safe, stanchions, and guard post',
-      ],
-      status: 'planned',
-      accent: '#456082',
-    },
-  },
+  p3FloorFlow,
   {
     meta: {
       id: 'p4-delegation',
