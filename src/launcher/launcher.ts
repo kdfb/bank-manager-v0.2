@@ -1,0 +1,237 @@
+import type { SfxPlayer } from '../core/audio/sfx.ts';
+import type { InputManager } from '../core/engine/input.ts';
+import type { PrototypeDefinition, PrototypeHandle } from '../core/engine/types.ts';
+import type { PixelCanvas } from '../core/render/canvas.ts';
+import { LobbyScene } from '../core/render/lobbyScene.ts';
+import { PROTOTYPES } from '../prototypes/registry.ts';
+
+export interface AppControllerDeps {
+  surface: PixelCanvas;
+  input: InputManager;
+  sfx: SfxPlayer;
+}
+
+/**
+ * Hosts the Prototype Lab menu over the living Silver Creek bank lobby
+ * and swaps cleanly into any active prototype module.
+ */
+export class PrototypeLabApp {
+  private readonly surface: PixelCanvas;
+  private readonly input: InputManager;
+  private readonly sfx: SfxPlayer;
+  private readonly uiLayer: HTMLElement;
+  private readonly ambientScene = new LobbyScene();
+
+  private activeHandle: PrototypeHandle | null = null;
+  private overlayEl: HTMLElement | null = null;
+  private selectedId: string = PROTOTYPES[0]!.meta.id;
+  private offMenuKey: (() => void) | null = null;
+
+  constructor(deps: AppControllerDeps) {
+    this.surface = deps.surface;
+    this.input = deps.input;
+    this.sfx = deps.sfx;
+    const uiLayer = document.getElementById('ui-layer');
+    if (!uiLayer) throw new Error('Missing #ui-layer container.');
+    this.uiLayer = uiLayer;
+
+    this.showLauncher();
+  }
+
+  private getSelected(): PrototypeDefinition {
+    return PROTOTYPES.find((p) => p.meta.id === this.selectedId) ?? PROTOTYPES[0]!;
+  }
+
+  private showLauncher(): void {
+    this.teardownActive();
+    this.uiLayer.innerHTML = '';
+
+    const overlay = document.createElement('section');
+    overlay.className = 'launcher-overlay';
+    overlay.setAttribute('aria-label', 'Prototype Lab Launcher');
+    this.overlayEl = overlay;
+    this.uiLayer.appendChild(overlay);
+
+    this.renderLauncherContents();
+
+    this.offMenuKey = this.input.onKeyPress((code) => {
+      if (this.activeHandle) return;
+      if (code === 'Enter' || code === 'Space') {
+        const current = this.getSelected();
+        if (current.mount) {
+          this.sfx.playClick();
+          this.launchPrototype(current);
+        }
+      }
+      const numMatch = /^Digit([0-5])$/.exec(code);
+      if (numMatch) {
+        const idx = Number(numMatch[1]);
+        const target = PROTOTYPES[idx];
+        if (target) {
+          this.selectedId = target.meta.id;
+          this.sfx.playClick();
+          this.renderLauncherContents();
+        }
+      }
+    });
+  }
+
+  private renderLauncherContents(): void {
+    const overlay = this.overlayEl;
+    if (!overlay) return;
+
+    const selected = this.getSelected();
+    const scaleLabel = this.surface.getScaleMode() === 'integer' ? 'Integer' : 'Fit';
+    const scaleVal = `${this.surface.getCurrentScale().toFixed(this.surface.getScaleMode() === 'integer' ? 0 : 1)}×`;
+    const muteLabel = this.sfx.isMuted() ? 'Audio Off' : 'Audio On';
+
+    overlay.innerHTML = `
+      <header class="launcher-header">
+        <div class="brand-plaque">
+          <h1>Bank Manager v0.2</h1>
+          <div class="brand-sub">Silver Creek · 1855 · Prototype Lab</div>
+        </div>
+        <div class="header-controls">
+          <button type="button" class="wood-btn" id="btn-scale" title="Toggle pixel scaling">Scale: ${scaleLabel}</button>
+          <button type="button" class="wood-btn" id="btn-audio">${muteLabel}</button>
+          <button type="button" class="wood-btn primary" id="btn-quick-enter">Enter Floor</button>
+        </div>
+      </header>
+
+      <div class="launcher-deck">
+        <div class="parchment-panel">
+          <div class="panel-heading">
+            <h2>Prototype Shelf</h2>
+            <span>Keys 0–5</span>
+          </div>
+          <div class="proto-grid">
+            ${PROTOTYPES.map((p) => {
+              const isSelected = p.meta.id === selected.meta.id;
+              const isReady = p.meta.status === 'ready';
+              return `
+                <button
+                  type="button"
+                  class="proto-slot${isSelected ? ' selected' : ''}"
+                  data-proto-id="${p.meta.id}"
+                  id="slot-${p.meta.id}"
+                >
+                  <div class="proto-slot-top">
+                    <span class="proto-code" style="background:${p.meta.accent}">${p.meta.code}</span>
+                    <span class="proto-state${isReady ? ' ready' : ''}">${isReady ? 'Ready' : 'Next'}</span>
+                  </div>
+                  <div class="proto-title">${p.meta.title}</div>
+                  <div class="proto-pillar">${p.meta.pillar}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <aside class="parchment-panel" aria-live="polite">
+          <div class="dossier-title-row">
+            <h2 class="dossier-title">${selected.meta.code} · ${selected.meta.title}</h2>
+            <span class="proto-code" style="background:${selected.meta.accent}">${selected.meta.pillar}</span>
+          </div>
+          <p class="dossier-question">${selected.meta.question}</p>
+          <ul class="dossier-scope">
+            ${selected.meta.scope.map((item) => `<li>${item}</li>`).join('')}
+          </ul>
+          <div class="dossier-actions">
+            <span class="scale-readout">640×360 buffer · ${scaleVal}</span>
+            <button
+              type="button"
+              class="wood-btn primary"
+              id="btn-launch-selected"
+              ${selected.mount ? '' : 'disabled'}
+            >
+              ${selected.mount ? `Play ${selected.meta.code}` : 'Up Next'}
+            </button>
+          </div>
+        </aside>
+      </div>
+    `;
+
+    overlay.querySelector('#btn-scale')?.addEventListener('click', () => {
+      this.surface.toggleScaleMode();
+      this.sfx.playClick();
+      this.renderLauncherContents();
+    });
+
+    overlay.querySelector('#btn-audio')?.addEventListener('click', () => {
+      this.sfx.toggleMute();
+      this.renderLauncherContents();
+    });
+
+    overlay.querySelector('#btn-quick-enter')?.addEventListener('click', () => {
+      const p0 = PROTOTYPES[0];
+      if (p0?.mount) {
+        this.sfx.playBell();
+        this.launchPrototype(p0);
+      }
+    });
+
+    overlay.querySelector('#btn-launch-selected')?.addEventListener('click', () => {
+      if (selected.mount) {
+        this.sfx.playBell();
+        this.launchPrototype(selected);
+      }
+    });
+
+    overlay.querySelectorAll<HTMLButtonElement>('[data-proto-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.protoId;
+        if (!id) return;
+        this.selectedId = id;
+        this.sfx.playClick();
+        this.renderLauncherContents();
+      });
+    });
+  }
+
+  private launchPrototype(definition: PrototypeDefinition): void {
+    if (!definition.mount) return;
+    this.teardownLauncher();
+    this.activeHandle = definition.mount({
+      surface: this.surface,
+      input: this.input,
+      sfx: this.sfx,
+      onExit: () => this.showLauncher(),
+    });
+  }
+
+  private teardownLauncher(): void {
+    this.offMenuKey?.();
+    this.offMenuKey = null;
+    this.overlayEl?.remove();
+    this.overlayEl = null;
+  }
+
+  private teardownActive(): void {
+    this.activeHandle?.destroy();
+    this.activeHandle = null;
+  }
+
+  update(dt: number): void {
+    if (this.activeHandle) {
+      this.activeHandle.update(dt);
+    } else {
+      this.ambientScene.update(dt, { dx: 0, dy: 0 });
+    }
+  }
+
+  render(fps: number): void {
+    const ctx = this.surface.ctx;
+    ctx.imageSmoothingEnabled = false;
+    if (this.activeHandle) {
+      this.activeHandle.render(ctx, fps);
+    } else {
+      this.ambientScene.render(ctx, fps);
+    }
+    this.surface.present();
+  }
+
+  destroy(): void {
+    this.teardownLauncher();
+    this.teardownActive();
+  }
+}

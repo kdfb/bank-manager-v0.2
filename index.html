@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Bank Manager v0.2 — Silver Creek Prototype Lab</title>
+    <meta
+      name="description"
+      content="An 1855 frontier pixel-art banking management game and interactive prototype lab set in Silver Creek."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='2' width='10' height='12' fill='%23241813'/%3E%3Crect x='2' y='3' width='12' height='10' fill='%23241813'/%3E%3Crect x='4' y='3' width='8' height='10' fill='%23dfba59'/%3E%3Crect x='3' y='4' width='10' height='8' fill='%23b88a2e'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%23dfba59'/%3E%3Crect x='7' y='4' width='2' height='8' fill='%237a581c'/%3E%3Crect x='6' y='5' width='4' height='1' fill='%237a581c'/%3E%3Crect x='6' y='10' width='4' height='1' fill='%237a581c'/%3E%3Crect x='5' y='4' width='2' height='2' fill='%23fae28a'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main id="app" class="app-shell">
+      <div id="stage-wrap" class="stage-wrap">
+        <canvas id="game-canvas" width="640" height="360" aria-label="Silver Creek Bank floor canvas"></canvas>
+      </div>
+      <div id="ui-layer" class="ui-layer"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

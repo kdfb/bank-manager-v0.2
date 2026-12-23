@@ -1,0 +1,17 @@
+{
+  "name": "bank-manager-v0.2",
+  "private": true,
+  "version": "0.2.0-alpha.0",
+  "description": "1855 Silver Creek pixel-art banking management sim & prototype lab",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
