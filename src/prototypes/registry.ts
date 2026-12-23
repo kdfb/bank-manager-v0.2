@@ -1,26 +1,12 @@
 import type { PrototypeDefinition } from '../core/engine/types.ts';
 import { p0Sandbox } from './p0-sandbox/index.ts';
 import { p1TellerRush } from './p1-teller-rush/index.ts';
+import { p2LoanDesk } from './p2-loan-desk/index.ts';
 
 export const PROTOTYPES: readonly PrototypeDefinition[] = [
   p0Sandbox,
   p1TellerRush,
-  {
-    meta: {
-      id: 'p2-loan-desk',
-      code: 'P2',
-      title: 'Loan Officer Desk',
-      pillar: 'Risk & Memory',
-      question: 'How punchy should recurring Silver Creek pitches feel so townsfolk stay memorable?',
-      scope: [
-        '6–8 frontier townsfolk with portrait cards, collateral, and repayment odds',
-        'Approve, counter-offer, or reject with fast tactile feedback',
-        'Choices ripple forward: loyalty, defaults, rumors, and bank-run defense',
-      ],
-      status: 'planned',
-      accent: '#8a3236',
-    },
-  },
+  p2LoanDesk,
   {
     meta: {
       id: 'p3-floor-flow',

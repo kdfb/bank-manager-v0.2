@@ -605,3 +605,286 @@ body {
     bottom: max(56px, calc(env(safe-area-inset-bottom) + 52px));
   }
 }
+
+/* P2 Loan Officer's Desk */
+.loan-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 8px;
+  flex: 1;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.loan-card {
+  pointer-events: auto;
+  width: min(410px, 100%);
+  max-height: calc(100vh - 128px);
+  overflow-y: auto;
+}
+
+.loan-card-header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.portrait-frame {
+  flex-shrink: 0;
+  width: 56px;
+  height: 78px;
+  background: linear-gradient(180deg, #ebd8b4 0%, #cfb484 100%);
+  border: 3px solid var(--walnut-dark);
+  outline: 2px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px var(--brass-light);
+}
+
+.portrait-frame canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.loan-who {
+  min-width: 0;
+  flex: 1;
+}
+
+.loan-who-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.loan-role {
+  font-size: 15px;
+  color: var(--walnut-light);
+  line-height: 1.1;
+}
+
+.loan-memory-line {
+  margin-top: 3px;
+  font-size: 15px;
+  line-height: 1.12;
+  color: var(--walnut-dark);
+  font-style: italic;
+}
+
+.rel-badge {
+  font-family: var(--font-display);
+  font-size: 8px;
+  padding: 2px 5px;
+  border: 1px solid var(--ink);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rel-slighted {
+  background: #b83c35;
+  color: var(--parchment);
+}
+
+.rel-neutral {
+  background: #c7ab7c;
+  color: var(--ink);
+}
+
+.rel-warm {
+  background: #d18a2e;
+  color: var(--ink);
+}
+
+.rel-trusted {
+  background: #3f6a4d;
+  color: var(--parchment);
+}
+
+.loan-pitch-box {
+  background: rgba(255, 250, 236, 0.85);
+  border: 2px solid var(--parchment-edge);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.loan-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: var(--walnut-dark);
+  margin-bottom: 3px;
+}
+
+.loan-pitch {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.18;
+  color: var(--ink);
+}
+
+.loan-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 9px;
+}
+
+.loan-stat {
+  background: rgba(255, 250, 236, 0.72);
+  border: 2px solid var(--walnut-light);
+  padding: 5px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.loan-stat span {
+  font-size: 12px;
+  line-height: 1;
+  color: var(--walnut-light);
+  text-transform: uppercase;
+}
+
+.loan-stat strong {
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: var(--ink);
+}
+
+.odds-good {
+  color: #2f6b3e !important;
+}
+
+.odds-mid {
+  color: #9a6016 !important;
+}
+
+.odds-risk {
+  color: #9d2822 !important;
+}
+
+.loan-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.loan-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 6px !important;
+  text-align: center;
+}
+
+.loan-btn small {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1;
+  text-transform: none;
+  opacity: 0.92;
+}
+
+.danger-btn {
+  background: linear-gradient(180deg, #b34b4c 0%, #8a3236 100%);
+  color: var(--parchment);
+}
+
+.loan-warn {
+  margin-top: 7px;
+  font-size: 15px;
+  color: #8a2c24;
+  text-align: center;
+}
+
+.memory-list,
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.memory-row,
+.report-row {
+  background: rgba(255, 250, 236, 0.85);
+  border: 2px solid var(--parchment-edge);
+  padding: 6px 8px;
+  font-size: 15px;
+  line-height: 1.15;
+}
+
+.memory-top,
+.report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.memory-quote {
+  color: var(--walnut-dark);
+  font-style: italic;
+}
+
+.memory-meta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--walnut-light);
+}
+
+.report-delta {
+  font-family: var(--font-display);
+  font-size: 10px;
+}
+
+.report-delta.pos {
+  color: #2f6b3e;
+}
+
+.report-delta.neg {
+  color: #9d2822;
+}
+
+.active-notes-block {
+  margin-top: 8px;
+}
+
+.active-note-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 15px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--parchment-edge);
+}
+
+@media (max-width: 720px) {
+  .loan-overlay {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 4px 0 38px;
+  }
+
+  .loan-card {
+    width: 100%;
+    max-height: 58vh;
+  }
+
+  .loan-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .loan-actions {
+    grid-template-columns: 1fr;
+  }
+}
