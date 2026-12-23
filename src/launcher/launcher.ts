@@ -24,7 +24,7 @@ export class PrototypeLabApp {
 
   private activeHandle: PrototypeHandle | null = null;
   private overlayEl: HTMLElement | null = null;
-  private selectedId: string = PROTOTYPES[0]!.meta.id;
+  private selectedId: string = PROTOTYPES[1]?.meta.id ?? PROTOTYPES[0]!.meta.id;
   private offMenuKey: (() => void) | null = null;
 
   constructor(deps: AppControllerDeps) {
@@ -164,10 +164,10 @@ export class PrototypeLabApp {
     });
 
     overlay.querySelector('#btn-quick-enter')?.addEventListener('click', () => {
-      const p0 = PROTOTYPES[0];
-      if (p0?.mount) {
+      const target = selected.mount ? selected : PROTOTYPES.find((p) => p.mount);
+      if (target?.mount) {
         this.sfx.playBell();
-        this.launchPrototype(p0);
+        this.launchPrototype(target);
       }
     });
 

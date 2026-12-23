@@ -20,7 +20,7 @@ Instead of guessing how five distinct mechanics should blend, `src/prototypes/` 
 | ID | Prototype | Pillar | Status |
 |---|---|---|---|
 | **P0** | Silver Creek Floor Sandbox | Engine, Stardew 3/4 pixels, input, audio | Ready |
-| **P1** | Teller Rush & Shift Pacing | Real-time floor + Timed Day vs. Pauseable RT toggle | Planned |
+| **P1** | Teller Rush & Shift Pacing | Real-time floor + Timed Day vs. Pauseable RT toggle | Ready |
 | **P2** | The Loan Officer's Desk | Loan risk, reputation & customer memory | Planned |
 | **P3** | Blueprint & Floor Flow | Grid placement, pathfinding & vault distance | Planned |
 | **P4** | Delegation & Throughput | Staff hiring, queue routing & optional metrics | Planned |

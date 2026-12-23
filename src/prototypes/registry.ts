@@ -1,24 +1,10 @@
 import type { PrototypeDefinition } from '../core/engine/types.ts';
 import { p0Sandbox } from './p0-sandbox/index.ts';
+import { p1TellerRush } from './p1-teller-rush/index.ts';
 
 export const PROTOTYPES: readonly PrototypeDefinition[] = [
   p0Sandbox,
-  {
-    meta: {
-      id: 'p1-teller-rush',
-      code: 'P1',
-      title: 'Teller Rush',
-      pillar: 'Queue Pacing A/B',
-      question: 'Does a fixed timed day or pauseable real-time feel better for a cozy-with-tension banking shift?',
-      scope: [
-        'Two teller windows, cash drawer refills from the vault, rush-hour wave',
-        'Live A/B toggle between Timed Shift Mode and Pauseable Real-Time (1× / 2×)',
-        'Impatience cues, coin chimes, and crisp closing-bell tally',
-      ],
-      status: 'planned',
-      accent: '#b88a2e',
-    },
-  },
+  p1TellerRush,
   {
     meta: {
       id: 'p2-loan-desk',
