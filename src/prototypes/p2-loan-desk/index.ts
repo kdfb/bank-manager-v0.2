@@ -20,9 +20,34 @@ function paintPortrait(canvas: HTMLCanvasElement, kind: CharacterArchetype): voi
   ctx.drawImage(sprite, 0, 0, 16, 24, 0, 0, canvas.width, canvas.height);
 }
 
+const P2_STATE_KEY = 'bm_v02_p2_state';
+
+function saveP2State(sim: LoanDeskSim, showMemory: boolean): void {
+  try {
+    localStorage.setItem(P2_STATE_KEY, JSON.stringify({ sim: sim.toSnapshot(), showMemory }));
+  } catch {
+    // Ignore storage errors (e.g. restricted sandbox).
+  }
+}
+
+function loadP2State(sim: LoanDeskSim): boolean {
+  try {
+    const raw = localStorage.getItem(P2_STATE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { sim?: unknown; showMemory?: boolean };
+    if (sim.loadSnapshot(parsed?.sim)) {
+      return Boolean(parsed.showMemory);
+    }
+  } catch {
+    // Ignore corrupt or unavailable storage.
+  }
+  return false;
+}
+
 function mountLoanDesk(context: PrototypeContext): PrototypeHandle {
   const { input, sfx, onExit } = context;
   const sim = new LoanDeskSim(1855);
+  let showMemory = loadP2State(sim);
   const renderer = new LoanDeskRenderer();
   const uiLayer = document.getElementById('ui-layer');
 
@@ -33,9 +58,8 @@ function mountLoanDesk(context: PrototypeContext): PrototypeHandle {
   const hint = document.createElement('div');
   hint.className = 'sandbox-hint';
 
-  let showMemory = false;
-
   const renderAll = (): void => {
+    saveP2State(sim, showMemory);
     hud.innerHTML = `
       <div class="hud-left">
         <button type="button" class="wood-btn" id="p2-back-btn">Lab Menu</button>

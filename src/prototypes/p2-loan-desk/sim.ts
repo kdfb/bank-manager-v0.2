@@ -728,4 +728,83 @@ export class LoanDeskSim {
     this.currentIndex = 0;
     this.phase = 'appointment';
   }
+
+  toSnapshot(): LoanDeskSnapshot {
+    return {
+      version: 1,
+      seed: this.seed,
+      rngState: this.rng.getState(),
+      day: this.day,
+      phase: this.phase,
+      cash: this.cash,
+      trust: this.trust,
+      repaidCount: this.repaidCount,
+      defaultCount: this.defaultCount,
+      rejectedCount: this.rejectedCount,
+      counterCount: this.counterCount,
+      interestEarned: this.interestEarned,
+      roster: this.roster.map((p) => ({ ...p })),
+      queue: this.queue.map((q) => ({ ...q })),
+      currentIndex: this.currentIndex,
+      activeLoans: this.activeLoans.map((l) => ({ ...l })),
+      lastDayEvents: this.lastDayEvents.map((e) => ({ ...e })),
+      nextLoanId: this.nextLoanId,
+    };
+  }
+
+  loadSnapshot(raw: unknown): boolean {
+    if (!raw || typeof raw !== 'object') return false;
+    const s = raw as Partial<LoanDeskSnapshot>;
+    if (s.version !== 1) return false;
+    if (typeof s.seed !== 'number' || typeof s.rngState !== 'number') return false;
+    if (typeof s.day !== 'number' || typeof s.cash !== 'number' || typeof s.trust !== 'number') return false;
+    if (s.phase !== 'appointment' && s.phase !== 'dayReport' && s.phase !== 'summary') return false;
+    if (!Array.isArray(s.roster) || !Array.isArray(s.queue) || !Array.isArray(s.activeLoans) || !Array.isArray(s.lastDayEvents)) {
+      return false;
+    }
+    if (s.roster.length === 0) return false;
+    if (s.phase === 'appointment' && (typeof s.currentIndex !== 'number' || s.currentIndex < 0 || s.currentIndex >= s.queue.length)) {
+      return false;
+    }
+
+    this.seed = s.seed;
+    this.rng.setState(s.rngState);
+    this.day = s.day;
+    this.phase = s.phase;
+    this.cash = s.cash;
+    this.trust = s.trust;
+    this.repaidCount = typeof s.repaidCount === 'number' ? s.repaidCount : 0;
+    this.defaultCount = typeof s.defaultCount === 'number' ? s.defaultCount : 0;
+    this.rejectedCount = typeof s.rejectedCount === 'number' ? s.rejectedCount : 0;
+    this.counterCount = typeof s.counterCount === 'number' ? s.counterCount : 0;
+    this.interestEarned = typeof s.interestEarned === 'number' ? s.interestEarned : 0;
+    this.roster = s.roster.map((p) => ({ ...p }));
+    this.queue = s.queue.map((q) => ({ ...q }));
+    this.currentIndex = typeof s.currentIndex === 'number' ? s.currentIndex : 0;
+    this.activeLoans = s.activeLoans.map((l) => ({ ...l }));
+    this.lastDayEvents = s.lastDayEvents.map((e) => ({ ...e }));
+    this.nextLoanId = typeof s.nextLoanId === 'number' ? s.nextLoanId : this.activeLoans.length + 1;
+    return true;
+  }
+}
+
+export interface LoanDeskSnapshot {
+  version: 1;
+  seed: number;
+  rngState: number;
+  day: number;
+  phase: DeskPhase;
+  cash: number;
+  trust: number;
+  repaidCount: number;
+  defaultCount: number;
+  rejectedCount: number;
+  counterCount: number;
+  interestEarned: number;
+  roster: Townsperson[];
+  queue: LoanOffer[];
+  currentIndex: number;
+  activeLoans: ActiveLoan[];
+  lastDayEvents: DayEvent[];
+  nextLoanId: number;
 }

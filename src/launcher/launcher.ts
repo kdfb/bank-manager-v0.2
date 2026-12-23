@@ -11,6 +11,26 @@ export interface AppControllerDeps {
   sfx: SfxPlayer;
 }
 
+const ACTIVE_PROTO_KEY = 'bm_v02_active_proto';
+const SELECTED_PROTO_KEY = 'bm_v02_selected_proto';
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 /**
  * Hosts the Prototype Lab menu over the living Silver Creek bank lobby
  * and swaps cleanly into any active prototype module.
@@ -37,7 +57,19 @@ export class PrototypeLabApp {
     if (!uiLayer) throw new Error('Missing #ui-layer container.');
     this.uiLayer = uiLayer;
 
-    this.showLauncher();
+    const savedSelected = readStorage(SELECTED_PROTO_KEY);
+    if (savedSelected && PROTOTYPES.some((p) => p.meta.id === savedSelected)) {
+      this.selectedId = savedSelected;
+    }
+
+    const savedActive = readStorage(ACTIVE_PROTO_KEY);
+    const activeDef = savedActive ? PROTOTYPES.find((p) => p.meta.id === savedActive && p.mount) : undefined;
+    if (activeDef) {
+      this.selectedId = activeDef.meta.id;
+      this.launchPrototype(activeDef);
+    } else {
+      this.showLauncher();
+    }
   }
 
   private getSelected(): PrototypeDefinition {
@@ -45,6 +77,7 @@ export class PrototypeLabApp {
   }
 
   private showLauncher(): void {
+    writeStorage(ACTIVE_PROTO_KEY, null);
     this.teardownActive();
     this.surface.resetView();
     this.input.setZoomKeysEnabled(false);
@@ -74,6 +107,7 @@ export class PrototypeLabApp {
         const target = PROTOTYPES[idx];
         if (target) {
           this.selectedId = target.meta.id;
+          writeStorage(SELECTED_PROTO_KEY, this.selectedId);
           this.sfx.playClick();
           this.renderLauncherContents();
         }
@@ -187,6 +221,7 @@ export class PrototypeLabApp {
         const id = btn.dataset.protoId;
         if (!id) return;
         this.selectedId = id;
+        writeStorage(SELECTED_PROTO_KEY, id);
         this.sfx.playClick();
         this.renderLauncherContents();
       });
@@ -238,6 +273,8 @@ export class PrototypeLabApp {
   private launchPrototype(definition: PrototypeDefinition): void {
     if (!definition.mount) return;
     this.teardownLauncher();
+    writeStorage(SELECTED_PROTO_KEY, definition.meta.id);
+    writeStorage(ACTIVE_PROTO_KEY, definition.meta.id);
     this.input.setZoomKeysEnabled(true);
     this.activeHandle = definition.mount({
       surface: this.surface,
