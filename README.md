@@ -13,12 +13,13 @@ npm run typecheck # Run strict TypeScript check
 npm run build     # Typecheck + production bundle to dist/
 ```
 
-## Prototype Lab Approach
+## Playable Build & Prototype Lab
 
-Instead of guessing how five distinct mechanics should blend, `src/prototypes/` houses isolated 2–5 minute mini-games built on a shared `src/core/` engine:
+Playtest feedback from the six isolated `src/prototypes/` experiments has been synthesized into **[`docs/synthesis-gdd.md`](docs/synthesis-gdd.md)** and the first combined playable vertical slice in **`src/game/`**.
 
-| ID | Prototype | Pillar | Status |
+| ID | Module | Pillar | Status |
 |---|---|---|---|
+| **GAME** | Silver Creek v0.1 (`src/game/`) | Walkable Bank + Town, real profiles (no % odds), auto-pause day timer | Ready |
 | **P0** | Silver Creek Floor Sandbox | Engine, Stardew 3/4 pixels, input, audio | Ready |
 | **P1** | Teller Rush & Shift Pacing | Real-time floor + Timed Day vs. Pauseable RT toggle | Ready |
 | **P2** | The Loan Officer's Desk | Loan risk, reputation & customer memory | Ready |
@@ -29,6 +30,6 @@ Instead of guessing how five distinct mechanics should blend, `src/prototypes/` 
 ## Locked Technical Decisions
 
 - **Perspective:** Top-down 3/4 view *(Stardew Valley / Game Dev Story)*
-- **Renderer:** Pure HTML5 2D Canvas (`640×360` offscreen buffer, nearest-neighbor scaling)
-- **Simulation:** Fixed 60 Hz timestep (`src/core/engine/loop.ts`) + seeded Mulberry32 PRNG, decoupled from the DOM for future save/load, testing, and desktop wrapping.
-- **Audio:** Procedural Web Audio API synthesizer (`src/core/audio/sfx.ts`) during prototyping.
+- **Renderer:** Pure HTML5 2D Canvas (`640×360` direct pixel-crisp surface, nearest-neighbor scaling)
+- **Simulation:** Fixed 60 Hz timestep (`src/core/engine/loop.ts`), decoupled from DOM for save/load & future desktop packaging.
+- **Audio:** Procedural Web Audio API synthesizer (`src/core/audio/sfx.ts`).
