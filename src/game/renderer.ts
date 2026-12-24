@@ -1,20 +1,229 @@
-import { drawPixelText } from '../core/render/pixelFont.ts';
-import { getSprites } from '../core/render/sprites.ts';
-import { PALETTE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/theme/palette.ts';
-import { TOWN_BUILDINGS, type SilverCreekGame } from './world.ts';
+import { drawCharacter32 } from './art32.ts';
+import {
+  HD_HEIGHT,
+  HD_WIDTH,
+  RENDER_SCALE,
+  TOWN_BUILDINGS,
+  WORLD_LOGICAL_H,
+  WORLD_LOGICAL_W,
+  type SilverCreekGame,
+  type TownBuildingRect,
+} from './world.ts';
 
-function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number | number[]): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
 }
 
-function drawPineTree(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  px(ctx, x - 6, y + 6, 12, 4, PALETTE.shadowWarm);
-  px(ctx, x - 2, y, 4, 8, PALETTE.walnutDark);
-  px(ctx, x - 11, y - 8, 22, 10, PALETTE.sageDark);
-  px(ctx, x - 9, y - 16, 18, 10, PALETTE.sageMid);
-  px(ctx, x - 6, y - 24, 12, 9, PALETTE.sageLight);
-  px(ctx, x - 3, y - 28, 6, 5, PALETTE.sageLight);
+function drawTag(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  y: number,
+  color = '#f8f0dc',
+  bg = 'rgba(28, 19, 14, 0.84)',
+  font = '700 8px "Georgia", serif',
+): void {
+  ctx.save();
+  ctx.font = font;
+  const w = Math.max(24, ctx.measureText(text).width + 10);
+  const h = 12;
+  ctx.fillStyle = bg;
+  rr(ctx, cx - w * 0.5, y - h * 0.5, w, h, 3);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(212, 175, 85, 0.55)';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, y + 0.4);
+  ctx.restore();
+}
+
+function drawPine32(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(24, 34, 18, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(2, 6, 15, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bark trunk
+  const tGrad = ctx.createLinearGradient(-3, -4, 3, -4);
+  tGrad.addColorStop(0, '#4f3322');
+  tGrad.addColorStop(0.5, '#6e4931');
+  tGrad.addColorStop(1, '#3b2416');
+  ctx.fillStyle = tGrad;
+  ctx.fillRect(-3.2, -5, 6.4, 11);
+
+  // Layered pine boughs
+  const layers = [
+    { y: -4, w: 18, h: 15, c1: '#23422b', c2: '#355f3e' },
+    { y: -14, w: 15, h: 14, c1: '#2d5235', c2: '#42734c' },
+    { y: -23, w: 11.5, h: 13, c1: '#376641', c2: '#558c5e' },
+    { y: -31, w: 7.5, h: 11, c1: '#497d51', c2: '#6ba870' },
+  ];
+  for (const l of layers) {
+    const g = ctx.createLinearGradient(-l.w, l.y - l.h, l.w, l.y);
+    g.addColorStop(0, l.c2);
+    g.addColorStop(1, l.c1);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, l.y - l.h);
+    ctx.lineTo(l.w, l.y);
+    ctx.quadraticCurveTo(0, l.y + 3.5, -l.w, l.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBuilding32(
+  ctx: CanvasRenderingContext2D,
+  b: TownBuildingRect,
+  duskAmt: number,
+  time: number,
+): void {
+  // Soft drop shadow on boardwalk/ground
+  ctx.fillStyle = 'rgba(26, 18, 12, 0.34)';
+  ctx.fillRect(b.x - 4, b.y + b.h - 4, b.w + 10, 10);
+
+  // Chimney + gentle drifting smoke on Dry Goods & Bank
+  if (b.id === 'goods' || b.id === 'bank') {
+    const cx = b.x + 18;
+    const cy = b.y - 10;
+    ctx.fillStyle = '#5e453b';
+    ctx.fillRect(cx, cy, 11, 14);
+    ctx.fillStyle = '#3b2923';
+    ctx.fillRect(cx - 1.5, cy - 2, 14, 3);
+    for (let i = 0; i < 3; i += 1) {
+      const p = ((time * 0.35 + i * 0.33) % 1);
+      ctx.fillStyle = `rgba(244, 240, 232, ${(0.28 * (1 - p)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(cx + 5 + p * 12 + Math.sin(time * 2 + i) * 2, cy - 4 - p * 18, 3.5 + p * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Painted siding wall with shaded gradient
+  const wGrad = ctx.createLinearGradient(b.x, b.y + 18, b.x, b.y + b.h);
+  wGrad.addColorStop(0, b.wallColor);
+  wGrad.addColorStop(1, b.wallShade);
+  ctx.fillStyle = wGrad;
+  ctx.fillRect(b.x, b.y + 18, b.w, b.h - 18);
+
+  // Horizontal clapboard grooves
+  ctx.strokeStyle = 'rgba(42, 26, 18, 0.14)';
+  ctx.lineWidth = 0.6;
+  for (let sy = b.y + 24; sy < b.y + b.h; sy += 6) {
+    ctx.beginPath();
+    ctx.moveTo(b.x, sy);
+    ctx.lineTo(b.x + b.w, sy);
+    ctx.stroke();
+  }
+
+  // Wall outline & corner trim beams
+  ctx.strokeStyle = '#241813';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(b.x, b.y + 18, b.w, b.h - 18);
+  ctx.fillStyle = b.trimColor;
+  ctx.fillRect(b.x, b.y + 18, 4, b.h - 18);
+  ctx.fillRect(b.x + b.w - 4, b.y + 18, 4, b.h - 18);
+
+  // Shingled roof with bevel lighting
+  const rGrad = ctx.createLinearGradient(b.x, b.y, b.x, b.y + 22);
+  rGrad.addColorStop(0, b.roofColor);
+  rGrad.addColorStop(1, b.roofShade);
+  ctx.fillStyle = rGrad;
+  rr(ctx, b.x - 5, b.y, b.w + 10, 22, 2.5);
+  ctx.fill();
+  ctx.strokeStyle = '#1e140f';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 238, 200, 0.18)';
+  ctx.fillRect(b.x - 3, b.y + 2.5, b.w + 6, 3);
+  // Subtle shingle notches
+  ctx.strokeStyle = 'rgba(18, 10, 6, 0.25)';
+  ctx.lineWidth = 0.7;
+  for (let ry = b.y + 8; ry < b.y + 20; ry += 5) {
+    ctx.beginPath();
+    ctx.moveTo(b.x - 4, ry);
+    ctx.lineTo(b.x + b.w + 4, ry);
+    ctx.stroke();
+  }
+
+  // Door with wood grain & brass knob
+  const dGrad = ctx.createLinearGradient(b.doorX - 10, b.y + b.h - 28, b.doorX + 10, b.y + b.h);
+  dGrad.addColorStop(0, b.id === 'bank' ? '#365e44' : '#633e2b');
+  dGrad.addColorStop(1, b.id === 'bank' ? '#1f3827' : '#3a2217');
+  ctx.fillStyle = dGrad;
+  rr(ctx, b.doorX - 10, b.y + b.h - 28, 20, 28, [3, 3, 0, 0]);
+  ctx.fill();
+  ctx.strokeStyle = '#1e140f';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#dfba59';
+  ctx.beginPath();
+  ctx.arc(b.doorX + 5.5, b.y + b.h - 13, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glass windows reflecting sky by day, warm oil lamp glow by dusk!
+  for (const wx of [b.x + 12, b.x + b.w - 30]) {
+    const wy = b.y + 38;
+    const wg = ctx.createLinearGradient(wx, wy, wx, wy + 18);
+    if (duskAmt > 0.25) {
+      wg.addColorStop(0, '#ffd473');
+      wg.addColorStop(1, '#d98834');
+    } else {
+      wg.addColorStop(0, '#7eb4cf');
+      wg.addColorStop(1, '#d8e7eb');
+    }
+    ctx.fillStyle = wg;
+    ctx.fillRect(wx, wy, 18, 16);
+    if (duskAmt > 0.3) {
+      ctx.fillStyle = `rgba(255, 204, 102, ${(duskAmt * 0.26).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(wx + 9, wy + 8, 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Mullions & sheen
+    ctx.strokeStyle = '#2d1e17';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(wx, wy, 18, 16);
+    ctx.fillStyle = '#3f281c';
+    ctx.fillRect(wx + 8.3, wy, 1.4, 16);
+    ctx.fillRect(wx, wy + 7.3, 18, 1.4);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath();
+    ctx.moveTo(wx + 2, wy + 14);
+    ctx.lineTo(wx + 7, wy + 2);
+    ctx.lineTo(wx + 9, wy + 2);
+    ctx.lineTo(wx + 4, wy + 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Crisp gold-rimmed wooden signboard
+  ctx.save();
+  ctx.font = b.id === 'bank' ? '700 8px "Georgia", serif' : '700 6.8px "Georgia", serif';
+  const signW = Math.min(b.w - 6, Math.max(54, ctx.measureText(b.name).width + 12));
+  const sx = b.x + b.w * 0.5 - signW * 0.5;
+  const sy = b.y + 20.5;
+  ctx.fillStyle = '#2e1e15';
+  rr(ctx, sx, sy, signW, 12.5, 2);
+  ctx.fill();
+  ctx.strokeStyle = b.id === 'bank' ? '#dfba59' : '#a8844c';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = b.id === 'bank' ? '#fae28a' : '#f5ebd6';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(b.name, b.x + b.w * 0.5, sy + 6.5);
+  ctx.restore();
 }
 
 export class SilverCreekRenderer {
@@ -25,357 +234,556 @@ export class SilverCreekRenderer {
   }
 
   render(ctx: CanvasRenderingContext2D, game: SilverCreekGame): void {
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.save();
+    ctx.clearRect(0, 0, HD_WIDTH, HD_HEIGHT);
+    ctx.scale(RENDER_SCALE, RENDER_SCALE);
+
+    const prog = game.getDayProgress();
+    const duskAmt = Math.max(0, Math.min(1, (prog - 0.5) / 0.5));
 
     if (game.zone === 'bank') {
-      this.renderBankInterior(ctx, game);
+      this.renderBankInterior(ctx, game, duskAmt);
     } else {
-      this.renderTownStreet(ctx, game);
+      this.renderTownStreet(ctx, game, duskAmt);
     }
 
-    // Subtle day-timer lighting shift toward golden hour (9 AM -> 5 PM)
-    const prog = game.getDayProgress();
-    if (prog > 0.55) {
-      const amber = (prog - 0.55) / 0.45;
-      ctx.fillStyle = `rgba(226, 146, 56, ${(amber * 0.16).toFixed(3)})`;
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    // Smooth golden-hour atmosphere gradient (9 AM crisp daylight -> 5 PM warm sunset!)
+    if (duskAmt > 0.02) {
+      const wash = ctx.createLinearGradient(0, 0, 0, WORLD_LOGICAL_H);
+      wash.addColorStop(0, `rgba(218, 120, 48, ${(duskAmt * 0.2).toFixed(3)})`);
+      wash.addColorStop(1, `rgba(110, 52, 28, ${(duskAmt * 0.14).toFixed(3)})`);
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, WORLD_LOGICAL_W, WORLD_LOGICAL_H);
     }
 
-    // Soft walk target marker for touch/click-to-walk
+    // Soft walk target ring for click/tap-to-walk
     if (game.walkTarget && !game.uiPaused && game.phase === 'playing') {
-      const pulse = 3 + Math.sin(this.time * 8) * 1.5;
-      ctx.strokeStyle = 'rgba(250, 226, 138, 0.72)';
-      ctx.lineWidth = 1.5;
+      const pulse = 4 + Math.sin(this.time * 7) * 1.8;
+      ctx.strokeStyle = 'rgba(250, 226, 138, 0.85)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(game.walkTarget.x, game.walkTarget.y, pulse, 0, Math.PI * 2);
+      ctx.ellipse(game.walkTarget.x, game.walkTarget.y, pulse * 1.25, pulse * 0.6, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+
+    ctx.restore();
   }
 
-  private renderBankInterior(ctx: CanvasRenderingContext2D, game: SilverCreekGame): void {
-    const sprites = getSprites();
-    px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, PALETTE.shadowDeep);
+  private renderBankInterior(ctx: CanvasRenderingContext2D, game: SilverCreekGame, duskAmt: number): void {
+    // Rich dark walnut surround
+    const outer = ctx.createRadialGradient(320, 180, 100, 320, 180, 420);
+    outer.addColorStop(0, '#2a1b14');
+    outer.addColorStop(1, '#120b08');
+    ctx.fillStyle = outer;
+    ctx.fillRect(0, 0, WORLD_LOGICAL_W, WORLD_LOGICAL_H);
 
-    // Outer walnut wall shell
-    px(ctx, 76, 26, 488, 294, PALETTE.ink);
-    px(ctx, 78, 28, 484, 290, PALETTE.walnutDark);
+    // Bank shell shadow & frame
+    ctx.fillStyle = '#0e0906';
+    rr(ctx, 74, 24, 492, 298, 6);
+    ctx.fill();
+    ctx.fillStyle = '#3f281c';
+    rr(ctx, 78, 28, 484, 290, 4);
+    ctx.fill();
 
-    // Upper plaster back wall
-    px(ctx, 88, 38, 464, 52, PALETTE.plasterMid);
-    px(ctx, 88, 38, 464, 6, PALETTE.plasterShadow);
+    // Warm cream plaster back wall gradient
+    const plaster = ctx.createLinearGradient(0, 36, 0, 88);
+    plaster.addColorStop(0, '#cab596');
+    plaster.addColorStop(0.45, '#eadcc3');
+    plaster.addColorStop(1, '#d8c5a6');
+    ctx.fillStyle = plaster;
+    ctx.fillRect(88, 36, 464, 54);
 
-    // Wainscoting
-    px(ctx, 88, 88, 464, 22, PALETTE.walnutMid);
-    px(ctx, 88, 86, 464, 2, PALETTE.walnutLight);
-    px(ctx, 88, 108, 464, 2, PALETTE.ink);
-    for (let wx = 96; wx < 538; wx += 34) {
-      px(ctx, wx, 92, 24, 13, PALETTE.walnutDark);
-      px(ctx, wx + 1, 93, 22, 1, PALETTE.walnutLight);
+    // Beveled walnut wainscoting
+    const wain = ctx.createLinearGradient(0, 86, 0, 110);
+    wain.addColorStop(0, '#784d35');
+    wain.addColorStop(1, '#4a2f21');
+    ctx.fillStyle = wain;
+    ctx.fillRect(88, 86, 464, 24);
+    ctx.fillStyle = '#241813';
+    ctx.fillRect(88, 108, 464, 2);
+    for (let wx = 96; wx < 540; wx += 34) {
+      ctx.fillStyle = '#3c2419';
+      rr(ctx, wx, 91, 26, 14, 1.5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 175, 118, 0.25)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
     }
 
-    // Flanking sunlit windows (clear of plaque)
-    const winXs = [118, 480];
+    // Flanking tall glass windows with curtains & reflections
+    const winXs = [116, 478];
     for (const winX of winXs) {
-      px(ctx, winX - 2, 46, 42, 32, PALETTE.ink);
-      px(ctx, winX, 48, 38, 28, PALETTE.walnutMid);
-      px(ctx, winX + 3, 51, 32, 22, PALETTE.skyDay);
-      px(ctx, winX + 3, 64, 32, 9, PALETTE.skyHorizon);
-      px(ctx, winX + 18, 51, 2, 22, PALETTE.walnutMid);
-      px(ctx, winX + 3, 61, 32, 2, PALETTE.walnutMid);
-      px(ctx, winX - 2, 76, 42, 3, PALETTE.walnutLight);
+      ctx.fillStyle = '#2d1c14';
+      rr(ctx, winX - 2, 43, 46, 36, 2);
+      ctx.fill();
+      const skyG = ctx.createLinearGradient(winX, 46, winX, 76);
+      if (duskAmt > 0.35) {
+        skyG.addColorStop(0, '#e39652');
+        skyG.addColorStop(1, '#f7d588');
+      } else {
+        skyG.addColorStop(0, '#73b2cf');
+        skyG.addColorStop(1, '#e8e0cc');
+      }
+      ctx.fillStyle = skyG;
+      ctx.fillRect(winX + 2, 46, 38, 30);
+      // Curtains
+      ctx.fillStyle = '#7a2c30';
+      ctx.fillRect(winX + 2, 46, 6, 30);
+      ctx.fillRect(winX + 34, 46, 6, 30);
+      ctx.fillStyle = '#5c3b29';
+      ctx.fillRect(winX + 20, 46, 2, 30);
+      ctx.fillRect(winX + 2, 60, 38, 2);
     }
 
-    // Centered brass-rimmed wall plaque
-    px(ctx, 210, 47, 220, 16, PALETTE.ink);
-    px(ctx, 211, 48, 218, 14, PALETTE.brassDark);
-    px(ctx, 212, 49, 216, 12, PALETTE.walnutDark);
-    drawPixelText(ctx, 'SILVER CREEK BANK - 1855', 320, 53, { color: PALETTE.brassLight, align: 'center' });
+    // Gold-leaf bank title plaque
+    ctx.fillStyle = '#2b1c14';
+    rr(ctx, 212, 46, 216, 20, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#dfba59';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#fae28a';
+    ctx.font = '700 10px "Georgia", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SILVER CREEK BANK · 1855', 320, 56.5);
 
-    // Staggered horizontal pine floorboards
+    // Rich shaded oak floorboards with wood grain
     for (let r = 0; r < 12; r += 1) {
       const y = 110 + r * 16;
-      px(ctx, 88, y, 464, 16, r % 2 === 0 ? PALETTE.pineMid : '#a36f45');
-      px(ctx, 88, y + 1, 464, 1, PALETTE.pineLight);
-      px(ctx, 88, y + 15, 464, 1, PALETTE.walnutDark);
-      const offset = (r % 2) * 24;
-      for (let sx = 88 + offset; sx < 552; sx += 48) {
-        px(ctx, sx, y + 2, 1, 13, PALETTE.walnutDark);
-        px(ctx, sx + 2, y + 4, 1, 1, PALETTE.ink);
-        px(ctx, sx + 2, y + 12, 1, 1, PALETTE.ink);
+      const fg = ctx.createLinearGradient(0, y, 0, y + 16);
+      fg.addColorStop(0, r % 2 === 0 ? '#c38e5c' : '#b58050');
+      fg.addColorStop(1, r % 2 === 0 ? '#9c6c41' : '#8f6138');
+      ctx.fillStyle = fg;
+      ctx.fillRect(88, y, 464, 16);
+      ctx.fillStyle = 'rgba(54, 34, 20, 0.45)';
+      ctx.fillRect(88, y + 15, 464, 1);
+      const off = (r % 2) * 28;
+      for (let sx = 88 + off; sx < 552; sx += 56) {
+        ctx.fillStyle = 'rgba(46, 28, 16, 0.4)';
+        ctx.fillRect(sx, y, 1, 16);
+        ctx.fillStyle = 'rgba(28, 18, 12, 0.55)';
+        ctx.fillRect(sx + 3, y + 3, 1.5, 1.5);
+        ctx.fillRect(sx + 3, y + 11, 1.5, 1.5);
       }
     }
 
-    // Cozy sunlit shafts
-    ctx.fillStyle = PALETTE.sunbeam;
+    // Volumetric sunbeams + gently drifting dust motes
     for (const winX of winXs) {
+      const beam = ctx.createLinearGradient(winX + 20, 76, winX + 52, 240);
+      beam.addColorStop(0, `rgba(255, 232, 168, ${(0.22 - duskAmt * 0.08).toFixed(3)})`);
+      beam.addColorStop(1, 'rgba(255, 232, 168, 0)');
+      ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(winX + 3, 78);
-      ctx.lineTo(winX + 35, 78);
-      ctx.lineTo(winX + 82, 236);
-      ctx.lineTo(winX + 18, 236);
+      ctx.moveTo(winX + 4, 76);
+      ctx.lineTo(winX + 38, 76);
+      ctx.lineTo(winX + 94, 244);
+      ctx.lineTo(winX + 16, 244);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Burgundy welcome runner
-    px(ctx, 234, 182, 172, 118, PALETTE.burgundyDark);
-    px(ctx, 238, 186, 164, 110, PALETTE.burgundyMid);
-    px(ctx, 240, 188, 160, 1, PALETTE.brassLight);
-    px(ctx, 240, 293, 160, 1, PALETTE.brassLight);
+    ctx.fillStyle = 'rgba(255, 244, 198, 0.65)';
+    for (let i = 0; i < 16; i += 1) {
+      const mx = 128 + ((i * 37 + this.time * 5) % 388);
+      const my = 86 + ((i * 29 + Math.sin(this.time + i) * 8) % 150);
+      ctx.beginPath();
+      ctx.arc(mx, my, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Plush woven burgundy carpet with gold border & fringe
+    ctx.fillStyle = '#4e1b1f';
+    rr(ctx, 232, 180, 176, 120, 3);
+    ctx.fill();
+    const rugG = ctx.createLinearGradient(236, 184, 404, 296);
+    rugG.addColorStop(0, '#96383d');
+    rugG.addColorStop(1, '#702428');
+    ctx.fillStyle = rugG;
+    ctx.fillRect(237, 185, 166, 110);
+    ctx.strokeStyle = '#dfba59';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(243, 191, 154, 98);
 
     // Manager's Ledger Desk (left)
-    px(ctx, 112, 138, 72, 34, PALETTE.ink);
-    px(ctx, 114, 140, 68, 10, PALETTE.walnutLight);
-    px(ctx, 114, 150, 68, 20, PALETTE.walnutMid);
-    px(ctx, 128, 142, 24, 10, PALETTE.parchment); // open ledger book
-    px(ctx, 139, 142, 2, 10, PALETTE.walnutDark);
-    px(ctx, 116, 124, 64, 11, PALETTE.ink);
-    px(ctx, 117, 125, 62, 9, PALETTE.walnutDark);
-    drawPixelText(ctx, 'LEDGER', 148, 127, { color: PALETTE.brassLight, align: 'center' });
+    ctx.fillStyle = 'rgba(24,16,12,0.34)';
+    ctx.fillRect(110, 168, 76, 7);
+    const deskG = ctx.createLinearGradient(112, 138, 112, 170);
+    deskG.addColorStop(0, '#7a4e36');
+    deskG.addColorStop(1, '#482c1e');
+    ctx.fillStyle = deskG;
+    rr(ctx, 112, 138, 72, 32, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e140f';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    // Open cream ledger book
+    ctx.fillStyle = '#f5ebd6';
+    ctx.fillRect(128, 141, 28, 12);
+    ctx.fillStyle = '#7a4e36';
+    ctx.fillRect(141.5, 141, 1.4, 12);
+    drawTag(ctx, 'LEDGER', 148, 126);
 
-    // Iron Vault (right)
-    px(ctx, 458, 92, 72, 68, PALETTE.ink);
-    px(ctx, 460, 94, 68, 64, PALETTE.ironDark);
-    px(ctx, 464, 98, 60, 56, PALETTE.ironMid);
-    px(ctx, 488, 120, 12, 12, PALETTE.brassDark);
-    px(ctx, 490, 122, 8, 8, PALETTE.brassLight);
-    px(ctx, 492, 124, 4, 4, PALETTE.goldShine);
-    px(ctx, 470, 80, 48, 11, PALETTE.ink);
-    px(ctx, 471, 81, 46, 9, PALETTE.brassDark);
-    drawPixelText(ctx, 'VAULT', 494, 83, { color: PALETTE.goldShine, align: 'center' });
+    // Ornate Iron Vault (right)
+    ctx.fillStyle = 'rgba(20,14,12,0.42)';
+    ctx.fillRect(454, 156, 78, 8);
+    const vGrad = ctx.createLinearGradient(456, 92, 528, 160);
+    vGrad.addColorStop(0, '#5a636c');
+    vGrad.addColorStop(0.5, '#3b4147');
+    vGrad.addColorStop(1, '#262a2e');
+    ctx.fillStyle = vGrad;
+    rr(ctx, 456, 92, 74, 68, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#181c20';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.strokeStyle = '#8b96a0';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(462, 98, 62, 56);
+    // Brass combination wheel
+    ctx.fillStyle = '#dfba59';
+    ctx.beginPath();
+    ctx.arc(493, 126, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5c4212';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    drawTag(ctx, 'VAULT', 493, 81, '#fae28a');
 
-    // Main Teller Counter (center)
-    px(ctx, 212, 142, 216, 28, PALETTE.ink);
-    px(ctx, 214, 144, 212, 7, PALETTE.walnutLight);
-    px(ctx, 214, 151, 212, 17, PALETTE.walnutMid);
-    px(ctx, 224, 155, 56, 9, PALETTE.walnutDark);
-    px(ctx, 292, 155, 56, 9, PALETTE.walnutDark);
-    px(ctx, 360, 155, 56, 9, PALETTE.walnutDark);
-    px(ctx, 298, 145, 44, 5, PALETTE.sageMid);
-    for (let bx = 224; bx <= 416; bx += 12) {
-      px(ctx, bx, 134, 2, 10, PALETTE.brassMid);
-      px(ctx, bx, 134, 1, 9, PALETTE.brassLight);
+    // Main Teller Counter (center) with warm glowing lamps
+    ctx.fillStyle = 'rgba(24,16,12,0.36)';
+    ctx.fillRect(210, 168, 220, 6);
+    const cGrad = ctx.createLinearGradient(212, 142, 212, 170);
+    cGrad.addColorStop(0, '#85563b');
+    cGrad.addColorStop(1, '#472a1c');
+    ctx.fillStyle = cGrad;
+    rr(ctx, 212, 142, 216, 28, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e140f';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    // Green baize blotter
+    ctx.fillStyle = '#3f6a4d';
+    ctx.fillRect(288, 144, 64, 7);
+    // Brass grille bars
+    for (let bx = 224; bx <= 416; bx += 14) {
+      ctx.fillStyle = '#c99b38';
+      ctx.fillRect(bx, 132, 2.2, 11);
+      ctx.fillStyle = '#fae28a';
+      ctx.fillRect(bx, 132, 0.8, 10);
     }
-    px(ctx, 220, 133, 200, 2, PALETTE.brassDark);
-    px(ctx, 221, 133, 198, 1, PALETTE.brassLight);
+    ctx.fillStyle = '#8c641e';
+    ctx.fillRect(220, 131, 200, 2.5);
+    ctx.fillStyle = '#fae28a';
+    ctx.fillRect(221, 131, 198, 1);
+
+    // Warm bank desk lamp pools
+    const glow = ctx.createRadialGradient(236, 144, 4, 236, 144, 46);
+    glow.addColorStop(0, 'rgba(255, 204, 102, 0.35)');
+    glow.addColorStop(1, 'rgba(255, 204, 102, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(236, 144, 46, 0, Math.PI * 2);
+    ctx.fill();
 
     // Cozy potbelly stove lower-left corner
-    const flicker = 0.5 + 0.5 * Math.sin(this.time * 8);
-    ctx.fillStyle = `rgba(255, 168, 66, ${(0.12 + flicker * 0.08).toFixed(3)})`;
+    const flick = 0.5 + 0.5 * Math.sin(this.time * 8);
+    const hearth = ctx.createRadialGradient(116, 266, 2, 116, 266, 36 + flick * 4);
+    hearth.addColorStop(0, `rgba(255, 162, 62, ${(0.28 + flick * 0.1).toFixed(3)})`);
+    hearth.addColorStop(1, 'rgba(255, 162, 62, 0)');
+    ctx.fillStyle = hearth;
     ctx.beginPath();
-    ctx.arc(116, 268, 22, 0, Math.PI * 2);
+    ctx.arc(116, 266, 40, 0, Math.PI * 2);
     ctx.fill();
-    px(ctx, 108, 256, 16, 20, PALETTE.ink);
-    px(ctx, 110, 258, 12, 16, PALETTE.ironMid);
-    px(ctx, 112, 264, 8, 5, flicker > 0.45 ? PALETTE.emberBright : PALETTE.emberMid);
+    ctx.fillStyle = '#32383e';
+    rr(ctx, 106, 252, 20, 24, 5);
+    ctx.fill();
+    ctx.fillStyle = flick > 0.45 ? '#ffd059' : '#e8732c';
+    ctx.fillRect(111, 262, 10, 6);
 
-    // South entrance doorway mat -> Main Street
-    px(ctx, 286, 294, 68, 16, PALETTE.burgundyDark);
-    px(ctx, 288, 296, 64, 12, PALETTE.burgundyMid);
-    drawPixelText(ctx, 'TO TOWN', 320, 300, { color: PALETTE.goldShine, align: 'center' });
+    // South entrance door mat
+    drawTag(ctx, 'TO MAIN STREET', 320, 300, '#fae28a', 'rgba(92, 32, 36, 0.92)');
 
-    // Depth-sorted characters (visiting clients + player banker)
-    const drawables: Array<{ y: number; draw: () => void }> = [];
+    // Depth-sorted characters (visiting clients/loan applicants + player)
+    const drawList: Array<{ y: number; draw: () => void }> = [];
 
-    for (const r of game.residents) {
-      if (!r.visitingBank) continue;
-      const spr = sprites.characters[r.kind].back[0]!;
-      drawables.push({
+    for (const r of game.getBankVisitors()) {
+      drawList.push({
         y: r.bankSpotY,
         draw: () => {
-          px(ctx, r.bankSpotX - 5, r.bankSpotY + 5, 10, 3, PALETTE.shadowWarm);
-          ctx.drawImage(spr, Math.round(r.bankSpotX - 8), Math.round(r.bankSpotY - 16));
-          drawPixelText(ctx, r.name.split(' ')[0]!, r.bankSpotX, r.bankSpotY - 24, {
-            color: PALETTE.goldShine,
-            shadow: PALETTE.ink,
-            align: 'center',
+          drawCharacter32(ctx, r.id, r.bankSpotX, r.bankSpotY, {
+            facingBack: true,
+            moving: false,
+            time: this.time,
+            scale: 1.02,
           });
+          const label = r.visitReason === 'loan' ? `${r.name.split(' ')[0]} · LOAN` : r.name.split(' ')[0]!;
+          drawTag(
+            ctx,
+            label,
+            r.bankSpotX,
+            r.bankSpotY - 52,
+            r.visitReason === 'loan' ? '#fae28a' : '#f5ebd6',
+            r.visitReason === 'loan' ? 'rgba(122, 44, 48, 0.92)' : 'rgba(28, 19, 14, 0.84)',
+          );
         },
       });
     }
 
-    const pMoving = game.walkTarget !== null || this.isMovingVisual(game);
-    const pFrame = pMoving ? Math.floor(game.playerStep) % 3 : 0;
-    const pSpr = (game.playerFacingBack ? sprites.characters.banker.back[pFrame] : sprites.characters.banker.front[pFrame])!;
-    drawables.push({
+    drawList.push({
       y: game.playerY,
       draw: () => {
-        px(ctx, game.playerX - 5, game.playerY + 5, 10, 3, PALETTE.shadowWarm);
-        ctx.drawImage(pSpr, Math.round(game.playerX - 8), Math.round(game.playerY - 16));
+        drawCharacter32(ctx, 'banker', game.playerX, game.playerY, {
+          facingBack: game.playerFacingBack,
+          walkPhase: game.playerStep,
+          moving: game.playerMoving,
+          time: this.time,
+          scale: 1.04,
+        });
       },
     });
 
-    drawables.sort((a, b) => a.y - b.y);
-    for (const d of drawables) d.draw();
+    drawList.sort((a, b) => a.y - b.y);
+    for (const d of drawList) d.draw();
 
-    // Subtle proximity prompt tag above player
-    const nearPrompt = this.getBankPrompt(game);
-    if (nearPrompt && !game.uiPaused) {
-      const pw = Math.max(46, nearPrompt.length * 4 + 10);
-      px(ctx, game.playerX - pw * 0.5, game.playerY - 30, pw, 9, PALETTE.ink);
-      drawPixelText(ctx, nearPrompt, game.playerX, game.playerY - 28, { color: PALETTE.goldShine, align: 'center' });
+    const prompt = this.getBankPrompt(game);
+    if (prompt && !game.uiPaused) {
+      drawTag(ctx, prompt, game.playerX, game.playerY - 58, '#fae28a');
     }
   }
 
-  private renderTownStreet(ctx: CanvasRenderingContext2D, game: SilverCreekGame): void {
-    const sprites = getSprites();
+  private renderTownStreet(ctx: CanvasRenderingContext2D, game: SilverCreekGame, duskAmt: number): void {
+    // Rich 32-bit gradient frontier sky
+    const sky = ctx.createLinearGradient(0, 0, 0, 80);
+    if (duskAmt > 0.3) {
+      sky.addColorStop(0, '#5a6b8c');
+      sky.addColorStop(0.6, '#d98f5c');
+      sky.addColorStop(1, '#f5cc84');
+    } else {
+      sky.addColorStop(0, '#5ea1c4');
+      sky.addColorStop(0.65, '#9ed0de');
+      sky.addColorStop(1, '#ede0c0');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, WORLD_LOGICAL_W, 82);
 
-    // Distant frontier hills & sky strip
-    px(ctx, 0, 0, VIRTUAL_WIDTH, 76, PALETTE.skyDay);
-    px(ctx, 0, 48, VIRTUAL_WIDTH, 28, PALETTE.skyHorizon);
-    // Rolling pine ridges
-    ctx.fillStyle = '#557557';
+    // Drifting soft clouds
+    ctx.fillStyle = duskAmt > 0.35 ? 'rgba(255, 224, 186, 0.65)' : 'rgba(255, 252, 244, 0.72)';
+    for (let i = 0; i < 4; i += 1) {
+      const cx = ((i * 190 + this.time * (5 + i)) % 740) - 50;
+      const cy = 18 + (i % 2) * 14;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 34, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 18, cy - 5, 22, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Far hazy mountain peaks + mid pine ridges
+    ctx.fillStyle = duskAmt > 0.35 ? '#5d5f75' : '#6c8ea3';
     ctx.beginPath();
-    ctx.moveTo(0, 76);
-    ctx.lineTo(110, 46);
-    ctx.lineTo(240, 66);
-    ctx.lineTo(390, 42);
-    ctx.lineTo(540, 62);
-    ctx.lineTo(640, 48);
-    ctx.lineTo(640, 76);
+    ctx.moveTo(0, 80);
+    ctx.lineTo(96, 36);
+    ctx.lineTo(212, 62);
+    ctx.lineTo(342, 28);
+    ctx.lineTo(486, 56);
+    ctx.lineTo(604, 34);
+    ctx.lineTo(640, 52);
+    ctx.lineTo(640, 80);
     ctx.closePath();
     ctx.fill();
 
-    // Warm frontier meadow ground
-    px(ctx, 0, 76, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - 76, '#6f8d53');
-    // Subtle grass tufts
-    for (let i = 0; i < 40; i += 1) {
-      const gx = (i * 53) % 620;
-      const gy = 250 + ((i * 29) % 90);
-      px(ctx, gx, gy, 3, 2, '#5c7843');
+    ctx.fillStyle = duskAmt > 0.35 ? '#485947' : '#4f7350';
+    ctx.beginPath();
+    ctx.moveTo(0, 82);
+    ctx.lineTo(130, 54);
+    ctx.lineTo(260, 72);
+    ctx.lineTo(420, 50);
+    ctx.lineTo(560, 68);
+    ctx.lineTo(640, 58);
+    ctx.lineTo(640, 82);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lush frontier meadow grass gradient
+    const grass = ctx.createLinearGradient(0, 78, 0, WORLD_LOGICAL_H);
+    grass.addColorStop(0, '#749654');
+    grass.addColorStop(0.5, '#698a4a');
+    grass.addColorStop(1, '#527038');
+    ctx.fillStyle = grass;
+    ctx.fillRect(0, 78, WORLD_LOGICAL_W, WORLD_LOGICAL_H - 78);
+
+    // Subtle wildflowers & sunlit meadow patches
+    for (let i = 0; i < 45; i += 1) {
+      const fx = (i * 47 + 15) % 610;
+      const fy = 248 + ((i * 31) % 98);
+      if (i % 5 === 0) {
+        ctx.fillStyle = i % 10 === 0 ? '#fae28a' : '#f7f0e2';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(42, 62, 26, 0.35)';
+        ctx.fillRect(fx, fy, 2.5, 1.2);
+      }
     }
 
-    // Main Street packed dirt road
-    px(ctx, 0, 152, VIRTUAL_WIDTH, 88, '#b88f64');
-    px(ctx, 0, 152, VIRTUAL_WIDTH, 4, '#9b744d');
-    px(ctx, 0, 236, VIRTUAL_WIDTH, 4, '#9b744d');
-    // Wagon wheel ruts
-    px(ctx, 0, 182, VIRTUAL_WIDTH, 2, '#a37b52');
-    px(ctx, 0, 206, VIRTUAL_WIDTH, 2, '#a37b52');
-
-    // North wooden boardwalk along storefronts
-    px(ctx, 24, 134, 592, 18, PALETTE.walnutDark);
-    px(ctx, 26, 136, 588, 14, PALETTE.pineMid);
-    for (let bx = 30; bx < 610; bx += 16) {
-      px(ctx, bx, 136, 1, 14, PALETTE.walnutDark);
+    // Shimmering Silver Creek curving along the eastern meadow
+    const waterG = ctx.createLinearGradient(582, 232, 640, 360);
+    waterG.addColorStop(0, '#4d88a8');
+    waterG.addColorStop(0.5, '#69a7c2');
+    waterG.addColorStop(1, '#3c6f8c');
+    ctx.fillStyle = waterG;
+    ctx.beginPath();
+    ctx.moveTo(576, 236);
+    ctx.quadraticCurveTo(548, 294, 586, 360);
+    ctx.lineTo(640, 360);
+    ctx.lineTo(640, 236);
+    ctx.closePath();
+    ctx.fill();
+    // Rippling water highlights
+    ctx.strokeStyle = 'rgba(220, 244, 252, 0.55)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 6; i += 1) {
+      const ry = 250 + ((i * 19 + this.time * 9) % 102);
+      const rx = 584 + Math.sin(ry * 0.05) * 14;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx + 18, ry);
+      ctx.stroke();
     }
 
-    // Shimmering Silver Creek along the far-right meadow bend
-    px(ctx, 596, 238, 44, 122, '#4a7f9c');
-    px(ctx, 600, 238, 36, 122, '#5c96b3');
-    const shimmer = Math.floor(this.time * 4) % 2;
-    for (let sy = 248; sy < 350; sy += 18) {
-      px(ctx, 608 + (shimmer ? 4 : 0), sy, 12, 2, '#a9d6e5');
+    // Packed dirt Main Street road with soft curved shoulders & wheel ruts
+    const roadG = ctx.createLinearGradient(0, 152, 0, 240);
+    roadG.addColorStop(0, '#aa8156');
+    roadG.addColorStop(0.2, '#c79b6c');
+    roadG.addColorStop(0.8, '#bd9062');
+    roadG.addColorStop(1, '#9c7349');
+    ctx.fillStyle = roadG;
+    ctx.fillRect(0, 152, WORLD_LOGICAL_W, 88);
+    // Wagon tracks
+    ctx.fillStyle = 'rgba(110, 76, 44, 0.35)';
+    ctx.fillRect(0, 179, WORLD_LOGICAL_W, 3);
+    ctx.fillRect(0, 207, WORLD_LOGICAL_W, 3);
+
+    // North wooden boardwalk with shaded planks
+    const bwG = ctx.createLinearGradient(0, 134, 0, 153);
+    bwG.addColorStop(0, '#b88250');
+    bwG.addColorStop(1, '#855832');
+    ctx.fillStyle = bwG;
+    ctx.fillRect(22, 134, 594, 19);
+    ctx.fillStyle = '#3f281c';
+    ctx.fillRect(22, 151, 594, 2.5);
+    ctx.strokeStyle = 'rgba(54, 34, 20, 0.38)';
+    ctx.lineWidth = 0.8;
+    for (let bx = 26; bx < 614; bx += 14) {
+      ctx.beginPath();
+      ctx.moveTo(bx, 134);
+      ctx.lineTo(bx, 151);
+      ctx.stroke();
     }
 
-    // Buildings
+    // Main street storefronts (north row first)
     for (const b of TOWN_BUILDINGS) {
-      // Shadow
-      px(ctx, b.x - 2, b.y + b.h - 4, b.w + 4, 8, PALETTE.shadowWarm);
-      // Main wall
-      px(ctx, b.x, b.y + 18, b.w, b.h - 18, PALETTE.ink);
-      px(ctx, b.x + 2, b.y + 20, b.w - 4, b.h - 22, b.wallColor);
-      // Roof
-      px(ctx, b.x - 4, b.y, b.w + 8, 22, PALETTE.ink);
-      px(ctx, b.x - 2, b.y + 2, b.w + 4, 18, b.roofColor);
-      px(ctx, b.x, b.y + 4, b.w, 3, 'rgba(255,240,210,0.2)');
-      // Door
-      px(ctx, b.doorX - 10, b.y + b.h - 26, 20, 26, PALETTE.ink);
-      px(ctx, b.doorX - 8, b.y + b.h - 24, 16, 24, b.id === 'bank' ? PALETTE.sageDark : PALETTE.walnutDark);
-      px(ctx, b.doorX + 4, b.y + b.h - 12, 2, 2, PALETTE.goldShine);
-      // Windows
-      px(ctx, b.x + 10, b.y + 34, 16, 14, PALETTE.ink);
-      px(ctx, b.x + 12, b.y + 36, 12, 10, PALETTE.skyDay);
-      px(ctx, b.x + b.w - 26, b.y + 34, 16, 14, PALETTE.ink);
-      px(ctx, b.x + b.w - 24, b.y + 36, 12, 10, PALETTE.skyDay);
-      // Crisp storefront sign
-      const signW = Math.min(b.w - 4, b.name.length * 4 + 8);
-      px(ctx, b.x + b.w * 0.5 - signW * 0.5, b.y + 20, signW, 10, PALETTE.ink);
-      px(ctx, b.x + b.w * 0.5 - signW * 0.5 + 1, b.y + 21, signW - 2, 8, PALETTE.walnutDark);
-      drawPixelText(ctx, b.name, b.x + b.w * 0.5, b.y + 23, {
-        color: b.id === 'bank' ? PALETTE.goldShine : PALETTE.parchment,
-        align: 'center',
-      });
+      if (b.id !== 'ranch') drawBuilding32(ctx, b, duskAmt, this.time);
     }
 
-    // Flanking frontier pines
-    for (const [tx, ty] of [
-      [18, 128],
-      [624, 128],
-      [212, 286],
-      [300, 304],
-      [482, 294],
-      [548, 318],
+    // Street props (oak barrels, hitching post, lanterns)
+    for (const bx of [146, 246, 392]) {
+      ctx.fillStyle = '#6e452d';
+      rr(ctx, bx, 140, 8, 10, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = '#241813';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.fillStyle = '#2e2b29';
+      ctx.fillRect(bx, 143, 8, 1.2);
+      ctx.fillRect(bx, 147, 8, 1.2);
+    }
+
+    // Rear/south Barn
+    const barn = TOWN_BUILDINGS.find((b) => b.id === 'ranch');
+    if (barn) drawBuilding32(ctx, barn, duskAmt, this.time);
+
+    // Depth-sorted pines, townsfolk (following daily routines!), and player
+    const drawList: Array<{ y: number; draw: () => void }> = [];
+
+    for (const [tx, ty, sc] of [
+      [18, 134, 0.92],
+      [622, 132, 0.95],
+      [216, 294, 1.05],
+      [304, 314, 1.1],
+      [446, 296, 1.02],
+      [526, 318, 0.96],
     ] as const) {
-      drawPineTree(ctx, tx, ty);
+      drawList.push({ y: ty, draw: () => drawPine32(ctx, tx, ty, sc) });
     }
-
-    // Depth-sorted townsfolk + player banker
-    const drawables: Array<{ y: number; draw: () => void }> = [];
 
     for (const r of game.residents) {
-      const spr = sprites.characters[r.kind].front[0]!;
-      drawables.push({
+      if (r.locationZone !== 'town') continue;
+      drawList.push({
         y: r.townY,
         draw: () => {
-          px(ctx, r.townX - 5, r.townY + 5, 10, 3, PALETTE.shadowWarm);
-          ctx.drawImage(spr, Math.round(r.townX - 8), Math.round(r.townY - 16));
-          const first = r.name.split(' ')[0]!;
-          const badgeColor = r.isClient ? PALETTE.sageLight : !r.met ? PALETTE.goldShine : PALETTE.parchment;
-          drawPixelText(ctx, first, r.townX, r.townY - 24, {
-            color: badgeColor,
-            shadow: PALETTE.ink,
-            align: 'center',
+          drawCharacter32(ctx, r.id, r.townX, r.townY, {
+            facingBack: r.facingBack,
+            walkPhase: r.walkPhase,
+            moving: r.isMoving,
+            time: this.time,
           });
-          // Small indicator dot if resident has a loan proposal or hasn't been met yet
-          if (!r.met || (r.loanOffer && !r.loanDeclined && r.rapport >= 35)) {
-            const by = r.townY - 31 + Math.sin(this.time * 5 + r.townX) * 1.5;
-            px(ctx, r.townX - 3, by, 6, 6, PALETTE.ink);
-            px(ctx, r.townX - 2, by + 1, 4, 4, r.loanOffer && r.met ? PALETTE.emberBright : PALETTE.goldShine);
+          const first = r.name.split(' ')[0]!;
+          const color = r.isClient ? '#8ef5a8' : !r.met ? '#fae28a' : '#f5ebd6';
+          drawTag(ctx, first, r.townX, r.townY - 50, color);
+          if (!r.met) {
+            const by = r.townY - 62 + Math.sin(this.time * 4.5 + r.townX * 0.05) * 1.5;
+            ctx.fillStyle = '#fae28a';
+            ctx.strokeStyle = '#241813';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(r.townX, by, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
           }
         },
       });
     }
 
-    const pMoving = game.walkTarget !== null || this.isMovingVisual(game);
-    const pFrame = pMoving ? Math.floor(game.playerStep) % 3 : 0;
-    const pSpr = (game.playerFacingBack ? sprites.characters.banker.back[pFrame] : sprites.characters.banker.front[pFrame])!;
-    drawables.push({
+    drawList.push({
       y: game.playerY,
       draw: () => {
-        px(ctx, game.playerX - 5, game.playerY + 5, 10, 3, PALETTE.shadowWarm);
-        ctx.drawImage(pSpr, Math.round(game.playerX - 8), Math.round(game.playerY - 16));
+        drawCharacter32(ctx, 'banker', game.playerX, game.playerY, {
+          facingBack: game.playerFacingBack,
+          walkPhase: game.playerStep,
+          moving: game.playerMoving,
+          time: this.time,
+          scale: 1.04,
+        });
       },
     });
 
-    drawables.sort((a, b) => a.y - b.y);
-    for (const d of drawables) d.draw();
+    drawList.sort((a, b) => a.y - b.y);
+    for (const d of drawList) d.draw();
 
-    // Subtle proximity interact hint
-    const nearest = game.residents.find((r) => Math.hypot(r.townX - game.playerX, r.townY - game.playerY) <= 44);
-    if (nearest && !game.uiPaused) {
-      const label = `TALK: ${nearest.name.split(' ')[0]}`;
-      const lw = label.length * 4 + 10;
-      px(ctx, game.playerX - lw * 0.5, game.playerY - 31, lw, 9, PALETTE.ink);
-      drawPixelText(ctx, label, game.playerX, game.playerY - 29, { color: PALETTE.goldShine, align: 'center' });
-    } else if (game.playerY <= 158 && Math.abs(game.playerX - 320) <= 36 && !game.uiPaused) {
-      px(ctx, 290, 122, 60, 9, PALETTE.ink);
-      drawPixelText(ctx, 'ENTER BANK', 320, 124, { color: PALETTE.goldShine, align: 'center' });
+    // Subtle proximity prompt tag above player
+    const near = game.residents.find(
+      (r) => r.locationZone === 'town' && Math.hypot(r.townX - game.playerX, r.townY - game.playerY) <= 46,
+    );
+    if (near && !game.uiPaused) {
+      drawTag(ctx, `TALK · ${near.name.split(' ')[0]}`, game.playerX, game.playerY - 58, '#fae28a');
+    } else if (game.playerY <= 162 && Math.abs(game.playerX - 320) <= 36 && !game.uiPaused) {
+      drawTag(ctx, 'ENTER BANK', 320, 118, '#fae28a', 'rgba(47, 75, 57, 0.92)');
     }
   }
 
   private getBankPrompt(game: SilverCreekGame): string | null {
-    if (Math.hypot(game.playerX - 148, game.playerY - 178) <= 42) return 'LEDGER (E)';
-    if (Math.hypot(game.playerX - 494, game.playerY - 178) <= 42) return 'VAULT (E)';
+    const visitor = game
+      .getBankVisitors()
+      .find((r) => Math.hypot(game.playerX - r.bankSpotX, game.playerY - r.bankSpotY) <= 46);
+    if (visitor) {
+      return visitor.visitReason === 'loan' ? `SPEAK: ${visitor.name.split(' ')[0]} (LOAN)` : `GREET: ${visitor.name.split(' ')[0]}`;
+    }
+    if (Math.hypot(game.playerX - 148, game.playerY - 178) <= 46) return 'LEDGER (E)';
+    if (Math.hypot(game.playerX - 494, game.playerY - 178) <= 46) return 'VAULT (E)';
     if (game.playerY >= 274 && Math.abs(game.playerX - 320) <= 38) return 'TO TOWN (E)';
-    const visitor = game.residents.find(
-      (r) => r.visitingBank && Math.hypot(game.playerX - r.bankSpotX, game.playerY - r.bankSpotY) <= 42,
-    );
-    if (visitor) return `GREET ${visitor.name.split(' ')[0]}`;
     return null;
-  }
-
-  private isMovingVisual(game: SilverCreekGame): boolean {
-    return game.walkTarget !== null;
   }
 }

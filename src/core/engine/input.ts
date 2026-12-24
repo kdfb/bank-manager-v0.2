@@ -92,11 +92,13 @@ export class InputManager {
 
   private toVirtual(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
+    const vw = this.surface?.virtualWidth ?? VIRTUAL_WIDTH;
+    const vh = this.surface?.virtualHeight ?? VIRTUAL_HEIGHT;
     const nx = rect.width > 0 ? (clientX - rect.left) / rect.width : 0;
     const ny = rect.height > 0 ? (clientY - rect.top) / rect.height : 0;
     return {
-      x: Math.max(0, Math.min(VIRTUAL_WIDTH, nx * VIRTUAL_WIDTH)),
-      y: Math.max(0, Math.min(VIRTUAL_HEIGHT, ny * VIRTUAL_HEIGHT)),
+      x: Math.max(0, Math.min(vw, nx * vw)),
+      y: Math.max(0, Math.min(vh, ny * vh)),
     };
   }
 

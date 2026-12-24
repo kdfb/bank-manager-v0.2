@@ -309,10 +309,10 @@ export class PrototypeLabApp {
 
   render(fps: number): void {
     const ctx = this.surface.ctx;
-    ctx.imageSmoothingEnabled = false;
     if (this.activeHandle) {
       this.activeHandle.render(ctx, fps);
     } else {
+      ctx.imageSmoothingEnabled = false;
       this.ambientScene.render(ctx, fps);
     }
     this.surface.present();

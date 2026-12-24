@@ -19,7 +19,7 @@ Playtest feedback from the six isolated `src/prototypes/` experiments has been s
 
 | ID | Module | Pillar | Status |
 |---|---|---|---|
-| **GAME** | Silver Creek v0.1 (`src/game/`) | Walkable Bank + Town, real profiles (no % odds), auto-pause day timer | Ready |
+| **GAME** | Silver Creek v0.2 (`src/game/`) | 32-bit HD Bank + Town, daily routines, conversation-first pane & bank loan papers | Ready |
 | **P0** | Silver Creek Floor Sandbox | Engine, Stardew 3/4 pixels, input, audio | Ready |
 | **P1** | Teller Rush & Shift Pacing | Real-time floor + Timed Day vs. Pauseable RT toggle | Ready |
 | **P2** | The Loan Officer's Desk | Loan risk, reputation & customer memory | Ready |

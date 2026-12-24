@@ -18,6 +18,8 @@ export class PixelCanvas {
   readonly container: HTMLElement;
   private readonly resizeObserver: ResizeObserver | null;
   private readonly zoomListeners = new Set<ZoomChangeHandler>();
+  virtualWidth = VIRTUAL_WIDTH;
+  virtualHeight = VIRTUAL_HEIGHT;
   private scaleMode: ScaleMode;
   private baseScale = 1;
   private currentScale = 1;
@@ -29,8 +31,8 @@ export class PixelCanvas {
     this.displayCanvas = canvas;
     this.container = container;
 
-    this.displayCanvas.width = VIRTUAL_WIDTH;
-    this.displayCanvas.height = VIRTUAL_HEIGHT;
+    this.displayCanvas.width = this.virtualWidth;
+    this.displayCanvas.height = this.virtualHeight;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Could not initialize 2D canvas context.');
@@ -55,6 +57,19 @@ export class PixelCanvas {
 
     this.resize();
     window.setTimeout(this.resize, 0);
+  }
+
+  setVirtualSize(width: number, height: number, smooth = false): void {
+    if (this.virtualWidth === width && this.virtualHeight === height) {
+      this.ctx.imageSmoothingEnabled = smooth;
+      return;
+    }
+    this.virtualWidth = width;
+    this.virtualHeight = height;
+    this.displayCanvas.width = width;
+    this.displayCanvas.height = height;
+    this.ctx.imageSmoothingEnabled = smooth;
+    this.resize();
   }
 
   getScaleMode(): ScaleMode {
@@ -122,9 +137,9 @@ export class PixelCanvas {
 
   resize = (): void => {
     const rect = this.container.getBoundingClientRect();
-    const availW = Math.max(240, (rect.width || window.innerWidth || VIRTUAL_WIDTH) - 12);
-    const availH = Math.max(135, (rect.height || window.innerHeight || VIRTUAL_HEIGHT) - 12);
-    const fitScale = Math.min(availW / VIRTUAL_WIDTH, availH / VIRTUAL_HEIGHT);
+    const availW = Math.max(240, (rect.width || window.innerWidth || this.virtualWidth) - 12);
+    const availH = Math.max(135, (rect.height || window.innerHeight || this.virtualHeight) - 12);
+    const fitScale = Math.min(availW / this.virtualWidth, availH / this.virtualHeight);
 
     if (this.scaleMode === 'integer' && fitScale >= 1) {
       this.baseScale = Math.floor(fitScale);
@@ -136,12 +151,12 @@ export class PixelCanvas {
 
   private applyTransform(): void {
     const rect = this.container.getBoundingClientRect();
-    const viewW = rect.width || window.innerWidth || VIRTUAL_WIDTH;
-    const viewH = rect.height || window.innerHeight || VIRTUAL_HEIGHT;
+    const viewW = rect.width || window.innerWidth || this.virtualWidth;
+    const viewH = rect.height || window.innerHeight || this.virtualHeight;
 
     this.currentScale = this.baseScale * this.zoom;
-    const cssW = Math.max(160, Math.floor(VIRTUAL_WIDTH * this.currentScale));
-    const cssH = Math.max(90, Math.floor(VIRTUAL_HEIGHT * this.currentScale));
+    const cssW = Math.max(160, Math.floor(this.virtualWidth * this.currentScale));
+    const cssH = Math.max(90, Math.floor(this.virtualHeight * this.currentScale));
 
     // Clamp panning so the bank stays comfortably within reach when zoomed in
     const maxPanX = Math.max(0, (cssW - viewW) * 0.5 + 48);
@@ -155,7 +170,6 @@ export class PixelCanvas {
       this.panX !== 0 || this.panY !== 0
         ? `translate3d(${Math.round(this.panX)}px, ${Math.round(this.panY)}px, 0)`
         : 'none';
-    this.ctx.imageSmoothingEnabled = false;
   }
 
   present(): void {

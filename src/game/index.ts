@@ -1,18 +1,10 @@
 import type { PrototypeContext, PrototypeDefinition, PrototypeHandle } from '../core/engine/types.ts';
-import { getSprites, type CharacterArchetype } from '../core/render/sprites.ts';
+import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/theme/palette.ts';
+import { paintPortrait32, type PortraitMood } from './art32.ts';
 import { SilverCreekRenderer } from './renderer.ts';
-import { SilverCreekGame, type ResidentProfile } from './world.ts';
+import { HD_HEIGHT, HD_WIDTH, RENDER_SCALE, SilverCreekGame, type ResidentProfile } from './world.ts';
 
-const GAME_STATE_KEY = 'bm_v02_game_state';
-
-function paintPortrait(canvas: HTMLCanvasElement, kind: CharacterArchetype): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const sprite = getSprites().characters[kind].front[0]!;
-  ctx.drawImage(sprite, 0, 0, 16, 24, 0, 0, canvas.width, canvas.height);
-}
+const GAME_STATE_KEY = 'bm_v02_game_state_v2';
 
 function saveGameState(game: SilverCreekGame): void {
   try {
@@ -46,8 +38,21 @@ function stageColor(stage: ResidentProfile['stage']): string {
   return '#7c7267';
 }
 
+function rapportHearts(rapport: number): string {
+  const filled = Math.max(1, Math.min(5, Math.round(rapport / 20)));
+  let out = '';
+  for (let i = 1; i <= 5; i += 1) {
+    out += `<span class="sc-pip${i <= filled ? ' on' : ''}"></span>`;
+  }
+  return out;
+}
+
 function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
-  const { input, sfx, onExit } = context;
+  const { surface, input, sfx, onExit } = context;
+
+  // Upgrade canvas to true 32-bit 960×540 resolution for Silver Creek
+  surface.setVirtualSize(HD_WIDTH, HD_HEIGHT, true);
+
   const game = new SilverCreekGame();
   loadGameState(game);
   const renderer = new SilverCreekRenderer();
@@ -64,21 +69,50 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
 
   let openResidentId: string | null = null;
   let openLedger = false;
-  let dialogFeedback = '';
-  let showLoanPanel = false;
+  let dialogText = '';
+  let dialogMood: PortraitMood = 'neutral';
+  let showLoanSheet = false;
   let lastPhase = game.phase;
   let syncTimer = 0;
 
   const syncPauseState = (): void => {
-    game.uiPaused = Boolean(openResidentId || openLedger || game.phase === 'eveningSummary');
+    const isModalOpen = Boolean(openResidentId || openLedger || game.phase === 'eveningSummary');
+    game.uiPaused = isModalOpen;
+    document.getElementById('app')?.classList.toggle('modal-open', isModalOpen);
   };
 
   const persist = (): void => {
     saveGameState(game);
   };
 
+  const openResidentConversation = (r: ResidentProfile): void => {
+    openLedger = false;
+    openResidentId = r.id;
+    showLoanSheet = false;
+    dialogMood = r.mood;
+    if (!r.met) {
+      // Natural warm opening line on first meeting
+      const res = game.talkWith(r.id, 'intro');
+      dialogText = res.reply;
+      dialogMood = res.mood;
+      sfx.playClick();
+    } else if (r.locationZone === 'bank' && r.visitReason === 'loan' && r.loanOffer && !r.loanDeclined) {
+      dialogText = `Good to catch you at the desk, banker. I brought along my papers for "${r.loanOffer.title}" whenever you are ready to look them over.`;
+      dialogMood = 'neutral';
+      sfx.playBell();
+    } else {
+      dialogText = `Hey there! ${r.activityLabel} right now — got a minute to talk?`;
+      dialogMood = 'warm';
+      sfx.playClick();
+    }
+    syncPauseState();
+    persist();
+    renderAll();
+  };
+
   const renderHud = (): void => {
-    const goLabel = game.zone === 'bank' ? 'Go Town' : 'Go Bank';
+    const visitors = game.getBankVisitors().length;
+    const goLabel = game.zone === 'bank' ? 'Go Town' : visitors > 0 ? `Go Bank (${visitors})` : 'Go Bank';
     hud.innerHTML = `
       <div class="hud-left">
         <button type="button" class="wood-btn" id="sc-menu-btn">Menu</button>
@@ -88,8 +122,8 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         <div class="hud-stat"><span>Clients</span><strong id="sc-clients">${game.getClientsCount()}/6</strong></div>
       </div>
       <div class="hud-right">
-        <button type="button" class="wood-btn" id="sc-zone-btn">${goLabel}</button>
-        <button type="button" class="wood-btn" id="sc-ledger-btn" aria-pressed="${openLedger}">Ledger</button>
+        <button type="button" class="wood-btn${visitors > 0 && game.zone === 'town' ? ' primary' : ''}" id="sc-zone-btn">${goLabel}</button>
+        <button type="button" class="wood-btn" id="sc-ledger-btn" aria-pressed="${openLedger}">Journal</button>
         <button type="button" class="wood-btn" id="sc-endday-btn" title="Close branch early">End Day</button>
       </div>
     `;
@@ -102,7 +136,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       sfx.playStep();
       openResidentId = null;
       openLedger = false;
-      showLoanPanel = false;
+      showLoanSheet = false;
       game.enterZone(game.zone === 'bank' ? 'town' : 'bank');
       syncPauseState();
       persist();
@@ -111,7 +145,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     hud.querySelector('#sc-ledger-btn')?.addEventListener('click', () => {
       sfx.playClick();
       openResidentId = null;
-      showLoanPanel = false;
+      showLoanSheet = false;
       openLedger = !openLedger;
       syncPauseState();
       renderAll();
@@ -120,7 +154,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       sfx.playClosingBell();
       openResidentId = null;
       openLedger = false;
-      showLoanPanel = false;
+      showLoanSheet = false;
       game.endDay();
       syncPauseState();
       persist();
@@ -131,12 +165,13 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   const renderModal = (): void => {
     syncPauseState();
 
-    // Evening Bell Summary
+    // Evening Summary
     if (game.phase === 'eveningSummary') {
       const rumor = game.getCurrentRumor();
+      modalWrap.className = 'sc-modal-wrap sc-center';
       modalWrap.style.display = 'flex';
       modalWrap.innerHTML = `
-        <section class="parchment-panel sc-card" aria-label="Evening Bell Summary">
+        <section class="parchment-panel sc-card" aria-label="Closing Bell Summary">
           <div class="dossier-title-row">
             <h2 class="dossier-title">Day ${game.day - 1} · Closing Bell</h2>
             <span class="proto-code" style="background:#3f6a4d">Vault $${game.vaultCash}</span>
@@ -193,7 +228,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       return;
     }
 
-    // Resident Profile Dossier (Zero fake % odds!)
+    // Resident Interaction
     if (openResidentId) {
       const r = game.getResident(openResidentId);
       if (!r) {
@@ -201,59 +236,42 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         renderModal();
         return;
       }
-      modalWrap.style.display = 'flex';
 
-      const offer = r.loanOffer && !r.loanDeclined ? r.loanOffer : null;
-      const loanOpen = showLoanPanel && offer;
-
-      modalWrap.innerHTML = `
-        <section class="parchment-panel sc-card" aria-label="${r.name} Profile">
-          <div class="loan-card-header">
-            <div class="portrait-frame">
-              <canvas id="sc-portrait" width="48" height="72"></canvas>
+      // Formal Bank Loan Inquiry Sheet — ONLY shown when they actually come in for a loan!
+      if (showLoanSheet && r.loanOffer && !r.loanDeclined && r.locationZone === 'bank' && r.visitReason === 'loan') {
+        const offer = r.loanOffer;
+        modalWrap.className = 'sc-modal-wrap sc-center';
+        modalWrap.style.display = 'flex';
+        modalWrap.innerHTML = `
+          <section class="parchment-panel sc-card sc-loan-modal" aria-label="Formal Loan Papers">
+            <div class="dossier-title-row">
+              <h2 class="dossier-title">Loan Papers · ${offer.title}</h2>
+              <span class="proto-code" style="background:#7a2c30">Bank Desk</span>
             </div>
-            <div class="loan-who">
-              <div class="loan-who-top">
-                <h2 class="dossier-title">${r.name}</h2>
-                <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
+            <div class="loan-card-header">
+              <div class="portrait-frame sc-portrait-hd">
+                <canvas id="sc-portrait-hd" width="96" height="144"></canvas>
               </div>
-              <div class="loan-role">${r.role} · ${r.locationLabel}</div>
-              <div class="loan-memory-line">${r.standing}</div>
-            </div>
-          </div>
-
-          <div class="sc-quote-box">
-            "${dialogFeedback || (r.met ? r.chatQuote : r.introQuote)}"
-          </div>
-
-          ${
-            loanOpen
-              ? `
-            <div class="sc-loan-sheet">
-              <div class="loan-title">Loan Inquiry · ${offer.title}</div>
-              <p class="loan-pitch" style="margin-bottom:6px;">${offer.purpose}</p>
-              <div class="sc-fact-grid">
-                <div class="sc-fact"><span>Request</span><strong>$${offer.amount}</strong></div>
-                <div class="sc-fact"><span>Repayment</span><strong>+$${offer.interest} interest (${offer.termDays}d)</strong></div>
-                <div class="sc-fact"><span>Collateral</span><strong>${offer.collateral} (~$${offer.collateralValue})</strong></div>
-                <div class="sc-fact"><span>Known Debts</span><strong>${r.debts.known ? r.debts.label : 'Unknown — ask around'}</strong></div>
-              </div>
-              <div class="sc-btn-row">
-                <button type="button" class="wood-btn primary" id="sc-loan-approve" ${game.vaultCash >= offer.amount ? '' : 'disabled'}>Handshake Loan</button>
-                <button type="button" class="wood-btn" id="sc-loan-secure" ${game.vaultCash >= offer.amount ? '' : 'disabled'}>Require Collateral</button>
-                <button type="button" class="wood-btn danger-btn" id="sc-loan-decline">Decline</button>
-                <button type="button" class="wood-btn" id="sc-loan-back">Back</button>
+              <div class="loan-who">
+                <div class="loan-who-top">
+                  <strong class="sc-speaker-name">${r.name}</strong>
+                  <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
+                </div>
+                <div class="loan-role">${r.role}</div>
+                <div class="loan-memory-line">${r.standing}</div>
+                <p class="sc-purpose-line">"${offer.purpose}"</p>
               </div>
             </div>
-          `
-              : `
+
             <div class="sc-fact-grid">
+              <div class="sc-fact"><span>Loan Terms</span><strong>$${offer.amount} · +$${offer.interest} interest (${offer.termDays}d)</strong></div>
+              <div class="sc-fact"><span>Offered Collateral</span><strong>${offer.collateral} (~$${offer.collateralValue})</strong></div>
               <div class="sc-fact${r.income.known ? '' : ' unknown'}">
                 <span>Est. Income</span>
                 <strong>${r.income.known ? r.income.label : r.income.hint}</strong>
               </div>
               <div class="sc-fact${r.assets.known ? '' : ' unknown'}">
-                <span>Assets</span>
+                <span>Declared Assets</span>
                 <strong>${r.assets.known ? r.assets.label : r.assets.hint}</strong>
               </div>
               <div class="sc-fact${r.debts.known ? '' : ' unknown'}">
@@ -261,122 +279,146 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                 <strong>${r.debts.known ? r.debts.label : r.debts.hint}</strong>
               </div>
               <div class="sc-fact">
-                <span>Account</span>
-                <strong>${r.isClient ? `Client ($${r.accountBalance} bal)` : 'Not a client yet'}</strong>
+                <span>Account History</span>
+                <strong>${r.isClient ? `Client · $${r.accountBalance} balance` : 'No account on file yet'}</strong>
               </div>
             </div>
 
             ${
               r.journal.length > 0
-                ? `<div class="sc-journal"><strong>Notes:</strong> ${r.journal[r.journal.length - 1]}</div>`
+                ? `<div class="sc-journal"><strong>Your Town Notes:</strong> ${r.journal.slice(-2).join(' · ')}</div>`
                 : ''
             }
 
             <div class="sc-btn-row">
-              <button type="button" class="wood-btn primary" id="sc-act-chat">Chat &amp; Learn</button>
-              ${
-                r.isClient
-                  ? ''
-                  : `<button type="button" class="wood-btn" id="sc-act-invite">Ask for Business</button>`
-              }
-              ${
-                offer
-                  ? `<button type="button" class="wood-btn" id="sc-act-loan">Review Loan ($${offer.amount})</button>`
-                  : ''
-              }
-              ${
-                r.communityProject && !r.communityProject.funded
-                  ? `<button type="button" class="wood-btn" id="sc-act-project">Back Project ($${r.communityProject.cost})</button>`
-                  : ''
-              }
-              <button type="button" class="wood-btn" id="sc-close-modal">Close</button>
+              <button type="button" class="wood-btn" id="sc-loan-back">Back</button>
+              <button type="button" class="wood-btn danger-btn" id="sc-loan-decline">Decline</button>
+              <button type="button" class="wood-btn" id="sc-loan-secure" ${game.vaultCash >= offer.amount ? '' : 'disabled'}>Require Collateral</button>
+              <button type="button" class="wood-btn primary" id="sc-loan-approve" ${game.vaultCash >= offer.amount ? '' : 'disabled'}>Approve Handshake</button>
             </div>
-          `
-          }
+          </section>
+        `;
+
+        const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait-hd');
+        if (cv) paintPortrait32(cv, r.id, dialogMood);
+
+        modalWrap.querySelector('#sc-loan-back')?.addEventListener('click', () => {
+          sfx.playClick();
+          showLoanSheet = false;
+          renderModal();
+        });
+        modalWrap.querySelector('#sc-loan-approve')?.addEventListener('click', () => {
+          const res = game.decideLoan(r.id, 'approve');
+          if (res.ok) sfx.playCoin();
+          else sfx.playGrumble();
+          dialogText = res.note;
+          dialogMood = res.ok ? 'excited' : 'guarded';
+          showLoanSheet = false;
+          persist();
+          renderAll();
+        });
+        modalWrap.querySelector('#sc-loan-secure')?.addEventListener('click', () => {
+          const res = game.decideLoan(r.id, 'secured');
+          if (res.ok) sfx.playVault();
+          else sfx.playGrumble();
+          dialogText = res.note;
+          dialogMood = res.ok ? 'warm' : 'guarded';
+          showLoanSheet = false;
+          persist();
+          renderAll();
+        });
+        modalWrap.querySelector('#sc-loan-decline')?.addEventListener('click', () => {
+          const res = game.decideLoan(r.id, 'decline');
+          sfx.playClick();
+          dialogText = res.note;
+          dialogMood = 'guarded';
+          showLoanSheet = false;
+          persist();
+          renderAll();
+        });
+        return;
+      }
+
+      // Warm Stardew-style bottom Conversation Pane (NO financial tables!)
+      const choices = game.getConversationChoices(r);
+      modalWrap.className = 'sc-modal-wrap sc-dialogue-anchor';
+      modalWrap.style.display = 'flex';
+      modalWrap.innerHTML = `
+        <section class="parchment-panel sc-dialogue-box" aria-label="Conversation with ${r.name}">
+          <div class="portrait-frame sc-portrait-dialog">
+            <canvas id="sc-portrait-dlg" width="96" height="144"></canvas>
+          </div>
+          <div class="sc-dialogue-body">
+            <div class="sc-dialogue-header">
+              <div>
+                <strong class="sc-speaker-name">${r.name}</strong>
+                <span class="sc-activity-tag">${r.activityLabel}</span>
+              </div>
+              <div class="sc-rapport-group" title="Rapport: ${stageLabel(r.stage)}">
+                <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
+                <span class="sc-pips">${rapportHearts(r.rapport)}</span>
+              </div>
+            </div>
+            <p class="sc-dialogue-text">${dialogText}</p>
+            <div class="sc-choice-row">
+              ${choices
+                .map(
+                  (c) => `
+                <button
+                  type="button"
+                  class="wood-btn sc-choice-btn${c.kind === 'loan' ? ' primary' : c.kind === 'talk' ? ' sc-talk-btn' : ''}"
+                  data-choice="${c.id}"
+                  ${c.disabled ? 'disabled' : ''}
+                >${c.label}</button>
+              `,
+                )
+                .join('')}
+              <button type="button" class="wood-btn sc-choice-btn" id="sc-dlg-close">Goodbye</button>
+            </div>
+          </div>
         </section>
       `;
 
-      const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait');
-      if (cv) paintPortrait(cv, r.kind);
+      const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait-dlg');
+      if (cv) paintPortrait32(cv, r.id, dialogMood);
 
-      modalWrap.querySelector('#sc-act-chat')?.addEventListener('click', () => {
-        sfx.playClick();
-        dialogFeedback = game.chatWith(r.id);
-        persist();
-        renderAll();
+      modalWrap.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.choice!;
+          const res = game.talkWith(r.id, cid);
+          sfx.playClick();
+          dialogText = res.reply;
+          dialogMood = res.mood;
+          if (res.openLoanSheet) {
+            showLoanSheet = true;
+          }
+          persist();
+          renderAll();
+        });
       });
-      modalWrap.querySelector('#sc-act-invite')?.addEventListener('click', () => {
-        const res = game.inviteToBank(r.id);
-        if (res.ok) sfx.playCoin();
-        else sfx.playGrumble();
-        dialogFeedback = res.note;
-        persist();
-        renderAll();
-      });
-      modalWrap.querySelector('#sc-act-loan')?.addEventListener('click', () => {
-        sfx.playClick();
-        showLoanPanel = true;
-        renderModal();
-      });
-      modalWrap.querySelector('#sc-act-project')?.addEventListener('click', () => {
-        const res = game.fundCommunityProject(r.id);
-        if (res.ok) sfx.playBell();
-        else sfx.playGrumble();
-        dialogFeedback = res.note;
-        persist();
-        renderAll();
-      });
-      modalWrap.querySelector('#sc-loan-back')?.addEventListener('click', () => {
-        sfx.playClick();
-        showLoanPanel = false;
-        renderModal();
-      });
-      modalWrap.querySelector('#sc-loan-approve')?.addEventListener('click', () => {
-        const res = game.decideLoan(r.id, 'approve');
-        if (res.ok) sfx.playCoin();
-        else sfx.playGrumble();
-        dialogFeedback = res.note;
-        showLoanPanel = false;
-        persist();
-        renderAll();
-      });
-      modalWrap.querySelector('#sc-loan-secure')?.addEventListener('click', () => {
-        const res = game.decideLoan(r.id, 'secured');
-        if (res.ok) sfx.playVault();
-        else sfx.playGrumble();
-        dialogFeedback = res.note;
-        showLoanPanel = false;
-        persist();
-        renderAll();
-      });
-      modalWrap.querySelector('#sc-loan-decline')?.addEventListener('click', () => {
-        const res = game.decideLoan(r.id, 'decline');
-        sfx.playClick();
-        dialogFeedback = res.note;
-        showLoanPanel = false;
-        persist();
-        renderAll();
-      });
-      modalWrap.querySelector('#sc-close-modal')?.addEventListener('click', () => {
+
+      modalWrap.querySelector('#sc-dlg-close')?.addEventListener('click', () => {
         sfx.playClick();
         openResidentId = null;
-        showLoanPanel = false;
-        dialogFeedback = '';
+        showLoanSheet = false;
+        dialogText = '';
         syncPauseState();
         renderAll();
       });
       return;
     }
 
-    // Bank Ledger & Community Directory (Quiet Reserve / Security / Gazette)
+    // Bank Journal & Quiet Vault Ledger (notes only — raw asset/debt sheet only opens during a Bank Loan visit!)
     if (openLedger) {
       const rumor = game.getCurrentRumor();
-      const secLabel = game.securityLevel === 2 ? 'Deputy ($40/d)' : game.securityLevel === 1 ? 'Watchman ($20/d)' : 'Door Bolt ($0/d)';
+      const secLabel =
+        game.securityLevel === 2 ? 'Deputy ($40/d)' : game.securityLevel === 1 ? 'Watchman ($20/d)' : 'Door Bolt ($0/d)';
+      modalWrap.className = 'sc-modal-wrap sc-center';
       modalWrap.style.display = 'flex';
       modalWrap.innerHTML = `
-        <section class="parchment-panel sc-card" aria-label="Silver Creek Ledger">
+        <section class="parchment-panel sc-card" aria-label="Bank Journal & Directory">
           <div class="dossier-title-row">
-            <h2 class="dossier-title">Silver Creek Ledger · Day ${game.day}</h2>
+            <h2 class="dossier-title">Silver Creek Journal · Day ${game.day}</h2>
             <button type="button" class="wood-btn" id="sc-close-ledger">Close</button>
           </div>
           <div class="summary-grid" style="margin:4px 0 8px;">
@@ -391,9 +433,9 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
           </div>
           <div class="sc-policy-row">
             <button type="button" class="wood-btn" id="sc-sec-cycle">Watch: ${secLabel}</button>
-            <button type="button" class="wood-btn" id="sc-res-dn">Target Res -5%</button>
+            <button type="button" class="wood-btn" id="sc-res-dn">Goal Res -5%</button>
             <span class="sc-res-label">Goal ${game.targetReservePct}%</span>
-            <button type="button" class="wood-btn" id="sc-res-up">Target Res +5%</button>
+            <button type="button" class="wood-btn" id="sc-res-up">Goal Res +5%</button>
           </div>
           <div class="memory-list" style="margin-top:6px;">
             ${game.residents
@@ -401,12 +443,12 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                 (r) => `
               <div class="memory-row sc-dir-row" data-open-res="${r.id}" style="cursor:pointer;">
                 <div class="memory-top">
-                  <strong>${r.name} · ${r.locationLabel}</strong>
+                  <strong>${r.name} · <em>${r.activityLabel}</em></strong>
                   <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
                 </div>
                 <div class="memory-meta">
-                  Income: ${r.income.known ? 'Known' : '?'} · Assets: ${r.assets.known ? 'Known' : '?'} · Debts: ${r.debts.known ? 'Known' : '?'}
-                  ${r.isClient ? ` · Bal $${r.accountBalance}` : ''}
+                  ${r.locationZone === 'bank' ? 'Currently inside Silver Creek Bank' : r.homeLabel}
+                  ${r.journal.length > 0 ? ` · “${r.journal[r.journal.length - 1]}”` : ' · Haven’t spoken much yet'}
                 </div>
               </div>
             `,
@@ -462,13 +504,9 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       modalWrap.querySelectorAll<HTMLElement>('[data-open-res]').forEach((row) => {
         row.addEventListener('click', () => {
           const id = row.dataset.openRes;
-          if (!id) return;
-          sfx.playClick();
-          openLedger = false;
-          openResidentId = id;
-          dialogFeedback = '';
-          showLoanPanel = false;
-          renderAll();
+          const target = id ? game.getResident(id) : null;
+          if (!target) return;
+          openResidentConversation(target);
         });
       });
       return;
@@ -479,15 +517,20 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   };
 
   const renderToast = (): void => {
+    if (openResidentId) {
+      toast.style.display = 'none';
+      return;
+    }
+    toast.style.display = '';
     if (game.uiPaused) {
-      toast.textContent = 'Time paused while reviewing ledger & decisions';
+      toast.textContent = 'Time paused while reading journal & decisions';
     } else if (game.toastTimer > 0) {
       toast.textContent = game.toastText;
     } else {
       toast.textContent =
         game.zone === 'bank'
-          ? 'WASD/Tap to walk · E/Click Ledger, Vault, or South Door to Town'
-          : 'WASD/Tap to walk · Tap any resident to meet, chat & learn their story';
+          ? 'WASD/Tap to walk · Speak with waiting visitors, Ledger, Vault, or South Door'
+          : 'WASD/Tap to walk · Watch residents follow their daily routines & tap to chat';
     }
   };
 
@@ -501,7 +544,17 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     if (openResidentId || openLedger || game.phase !== 'playing') return;
 
     if (game.zone === 'bank') {
-      if (Math.hypot(game.playerX - 148, game.playerY - 178) <= 46 || Math.hypot(game.playerX - 494, game.playerY - 178) <= 46) {
+      const visitor = game
+        .getBankVisitors()
+        .find((r) => Math.hypot(game.playerX - r.bankSpotX, game.playerY - r.bankSpotY) <= 50);
+      if (visitor) {
+        openResidentConversation(visitor);
+        return;
+      }
+      if (
+        Math.hypot(game.playerX - 148, game.playerY - 178) <= 46 ||
+        Math.hypot(game.playerX - 494, game.playerY - 178) <= 46
+      ) {
         sfx.playClick();
         openLedger = true;
         syncPauseState();
@@ -513,33 +566,18 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         game.enterZone('town');
         persist();
         renderAll();
-        return;
-      }
-      const visitor = game.residents.find(
-        (r) => r.visitingBank && Math.hypot(game.playerX - r.bankSpotX, game.playerY - r.bankSpotY) <= 48,
-      );
-      if (visitor) {
-        sfx.playBell();
-        openResidentId = visitor.id;
-        dialogFeedback = '';
-        showLoanPanel = false;
-        syncPauseState();
-        renderAll();
       }
       return;
     }
 
-    const nearest = game.residents.find((r) => Math.hypot(r.townX - game.playerX, r.townY - game.playerY) <= 48);
+    const nearest = game.residents.find(
+      (r) => r.locationZone === 'town' && Math.hypot(r.townX - game.playerX, r.townY - game.playerY) <= 48,
+    );
     if (nearest) {
-      sfx.playClick();
-      openResidentId = nearest.id;
-      dialogFeedback = '';
-      showLoanPanel = false;
-      syncPauseState();
-      renderAll();
+      openResidentConversation(nearest);
       return;
     }
-    if (game.playerY <= 162 && Math.abs(game.playerX - 320) <= 40) {
+    if (game.playerY <= 166 && Math.abs(game.playerX - 320) <= 42) {
       sfx.playStep();
       game.enterZone('bank');
       persist();
@@ -547,78 +585,73 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     }
   };
 
-  const offClick = input.onClick((wx, wy) => {
+  const offClick = input.onClick((vx, vy) => {
     if (game.uiPaused || game.phase !== 'playing') return;
+    // Map 960×540 canvas coordinates back to logical 640×360 world coordinates
+    const wx = vx / RENDER_SCALE;
+    const wy = vy / RENDER_SCALE;
 
     if (game.zone === 'bank') {
-      // Tap directly on Ledger Desk or Vault
-      if (wx >= 104 && wx <= 192 && wy >= 118 && wy <= 186) {
+      const visitor = game
+        .getBankVisitors()
+        .find((r) => Math.hypot(wx - r.bankSpotX, wy - (r.bankSpotY - 18)) <= 30);
+      if (visitor) {
+        openResidentConversation(visitor);
+        return;
+      }
+      if (wx >= 104 && wx <= 192 && wy >= 118 && wy <= 182) {
         sfx.playClick();
         openLedger = true;
         syncPauseState();
         renderAll();
         return;
       }
-      if (wx >= 450 && wx <= 538 && wy >= 76 && wy <= 172) {
+      if (wx >= 448 && wx <= 538 && wy >= 76 && wy <= 170) {
         sfx.playVault();
         openLedger = true;
         syncPauseState();
         renderAll();
         return;
       }
-      // Tap South Door mat to step out to Town
-      if (wx >= 276 && wx <= 364 && wy >= 280 && wy <= 322) {
+      if (wx >= 264 && wx <= 376 && wy >= 280 && wy <= 326) {
         sfx.playStep();
         game.enterZone('town');
         persist();
         renderAll();
         return;
       }
-      // Tap visiting client
-      const visitor = game.residents.find((r) => r.visitingBank && Math.hypot(wx - r.bankSpotX, wy - (r.bankSpotY - 8)) <= 26);
-      if (visitor) {
-        sfx.playBell();
-        openResidentId = visitor.id;
-        dialogFeedback = '';
-        showLoanPanel = false;
-        syncPauseState();
-        renderAll();
-        return;
-      }
-      game.walkTarget = { x: Math.max(96, Math.min(544, wx)), y: Math.max(174, Math.min(296, wy)) };
+      game.walkTarget = { x: Math.max(96, Math.min(544, wx)), y: Math.max(176, Math.min(296, wy)) };
       return;
     }
 
-    // Town clicks: tap any resident directly to walk & open profile immediately
-    const tappedRes = game.residents.find((r) => Math.hypot(wx - r.townX, wy - (r.townY - 8)) <= 28);
-    if (tappedRes) {
-      sfx.playClick();
-      openResidentId = tappedRes.id;
-      dialogFeedback = '';
-      showLoanPanel = false;
-      syncPauseState();
-      renderAll();
+    const tapped = game.residents.find(
+      (r) => r.locationZone === 'town' && Math.hypot(wx - r.townX, wy - (r.townY - 18)) <= 30,
+    );
+    if (tapped) {
+      openResidentConversation(tapped);
       return;
     }
-    // Tap Bank entrance building to walk inside
-    if (wx >= 256 && wx <= 384 && wy >= 52 && wy <= 146) {
+    if (wx >= 256 && wx <= 384 && wy >= 48 && wy <= 146) {
       sfx.playStep();
       game.enterZone('bank');
       persist();
       renderAll();
       return;
     }
-    game.walkTarget = { x: Math.max(30, Math.min(610, wx)), y: Math.max(140, Math.min(266, wy)) };
+    game.walkTarget = { x: Math.max(28, Math.min(600, wx)), y: Math.max(140, Math.min(268, wy)) };
   });
 
   const offKey = input.onKeyPress((code) => {
     if (code === 'Escape') {
-      if (openResidentId || openLedger) {
+      if (showLoanSheet) {
+        showLoanSheet = false;
+        sfx.playClick();
+        renderModal();
+      } else if (openResidentId || openLedger) {
         sfx.playClick();
         openResidentId = null;
         openLedger = false;
-        showLoanPanel = false;
-        dialogFeedback = '';
+        dialogText = '';
         syncPauseState();
         renderAll();
       } else {
@@ -632,6 +665,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     } else if (code === 'Tab' || code === 'KeyL') {
       sfx.playClick();
       openResidentId = null;
+      showLoanSheet = false;
       openLedger = !openLedger;
       syncPauseState();
       renderAll();
@@ -647,10 +681,11 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     update(dt: number): void {
       const move = game.uiPaused ? { dx: 0, dy: 0 } : input.getMoveVector();
       const prevZone = game.zone;
+      const prevVisitors = game.getBankVisitors().length;
       game.update(dt, move.dx, move.dy);
       renderer.update(dt);
 
-      if (game.zone !== prevZone || game.phase !== lastPhase) {
+      if (game.zone !== prevZone || game.phase !== lastPhase || game.getBankVisitors().length !== prevVisitors) {
         lastPhase = game.phase;
         syncPauseState();
         persist();
@@ -682,6 +717,9 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       hud.remove();
       modalWrap.remove();
       toast.remove();
+      document.getElementById('app')?.classList.remove('modal-open');
+      // Restore 16-bit 640×360 virtual surface for Prototype Lab P0-P5
+      surface.setVirtualSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, false);
     },
   };
 }
@@ -690,13 +728,13 @@ export const silverCreekGame: PrototypeDefinition = {
   meta: {
     id: 'silver-creek-game',
     code: 'GAME',
-    title: 'Silver Creek v0.1',
-    pillar: 'Combined Slice',
-    question: 'Does walking out into town to earn clients & read real dossiers feel grounded and rewarding?',
+    title: 'Silver Creek v0.2',
+    pillar: '32-Bit Slice',
+    question: 'Does chatting with townsfolk on daily routines make earning business & reading loan papers feel genuine?',
     scope: [
-      'Walkable Bank Branch & Silver Creek Main Street (WASD / tap-to-walk)',
-      'Auto-pausing day timer (9 AM–5 PM) when dossiers or ledgers open',
-      'Real resident profiles (Assets, Income, Debts, Standing) — zero % odds',
+      '32-bit HD (960×540) Bank & Main Street with bespoke shaded portraits',
+      'Hour-by-hour townsfolk routines & live Bank loan visits',
+      'Conversation-focused pane — financials appear only for loan papers',
     ],
     status: 'ready',
     accent: '#3f6a4d',
