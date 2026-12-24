@@ -1,10 +1,25 @@
 import type { PrototypeContext, PrototypeDefinition, PrototypeHandle } from '../core/engine/types.ts';
+import { getSprites, type CharacterArchetype } from '../core/render/sprites.ts';
 import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/theme/palette.ts';
-import { paintPortrait32, type PortraitMood } from './art32.ts';
 import { SilverCreekRenderer } from './renderer.ts';
-import { HD_HEIGHT, HD_WIDTH, RENDER_SCALE, SilverCreekGame, type ResidentProfile } from './world.ts';
+import {
+  CHARTER_CASH_GOAL,
+  CHARTER_CLIENT_GOAL,
+  ROBBERY_BEATS,
+  SilverCreekGame,
+  type ResidentProfile,
+} from './world.ts';
 
-const GAME_STATE_KEY = 'bm_v02_game_state_v2';
+const GAME_STATE_KEY = 'bm_v02_game_state_v3';
+
+function paintPixelPortrait(canvas: HTMLCanvasElement, kind: CharacterArchetype): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const sprite = getSprites().characters[kind].front[0]!;
+  ctx.drawImage(sprite, 0, 0, 16, 24, 0, 0, canvas.width, canvas.height);
+}
 
 function saveGameState(game: SilverCreekGame): void {
   try {
@@ -38,7 +53,7 @@ function stageColor(stage: ResidentProfile['stage']): string {
   return '#7c7267';
 }
 
-function rapportHearts(rapport: number): string {
+function rapportPips(rapport: number): string {
   const filled = Math.max(1, Math.min(5, Math.round(rapport / 20)));
   let out = '';
   for (let i = 1; i <= 5; i += 1) {
@@ -50,8 +65,8 @@ function rapportHearts(rapport: number): string {
 function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   const { surface, input, sfx, onExit } = context;
 
-  // Upgrade canvas to true 32-bit 960×540 resolution for Silver Creek
-  surface.setVirtualSize(HD_WIDTH, HD_HEIGHT, true);
+  // Back to crisp 16-bit 640×360 pixel resolution!
+  surface.setVirtualSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, false);
 
   const game = new SilverCreekGame();
   loadGameState(game);
@@ -70,39 +85,46 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   let openResidentId: string | null = null;
   let openLedger = false;
   let dialogText = '';
-  let dialogMood: PortraitMood = 'neutral';
   let showLoanSheet = false;
   let lastPhase = game.phase;
+  let lastRobberyIdx = game.robberyBeatIdx;
   let syncTimer = 0;
 
+  game.onSfx = (kind) => {
+    if (kind === 'coin') sfx.playCoin();
+    else if (kind === 'vault') sfx.playVault();
+    else if (kind === 'bell') sfx.playBell();
+    else if (kind === 'closing') sfx.playClosingBell();
+    else if (kind === 'grumble') sfx.playGrumble();
+    else sfx.playClick();
+  };
+
   const syncPauseState = (): void => {
-    const isModalOpen = Boolean(openResidentId || openLedger || game.phase === 'eveningSummary');
-    game.uiPaused = isModalOpen;
+    const isModalOpen = Boolean(
+      openResidentId ||
+        openLedger ||
+        game.phase === 'eveningSummary' ||
+        game.phase === 'ny-robbery' ||
+        game.phase === 'westbound',
+    );
+    game.uiPaused = Boolean(openResidentId || openLedger || game.phase === 'eveningSummary');
     document.getElementById('app')?.classList.toggle('modal-open', isModalOpen);
   };
 
-  const persist = (): void => {
-    saveGameState(game);
-  };
+  const persist = (): void => saveGameState(game);
 
   const openResidentConversation = (r: ResidentProfile): void => {
     openLedger = false;
     openResidentId = r.id;
     showLoanSheet = false;
-    dialogMood = r.mood;
     if (!r.met) {
-      // Natural warm opening line on first meeting
-      const res = game.talkWith(r.id, 'intro');
-      dialogText = res.reply;
-      dialogMood = res.mood;
+      dialogText = game.talkWith(r.id, 'intro').reply;
       sfx.playClick();
     } else if (r.locationZone === 'bank' && r.visitReason === 'loan' && r.loanOffer && !r.loanDeclined) {
-      dialogText = `Good to catch you at the desk, banker. I brought along my papers for "${r.loanOffer.title}" whenever you are ready to look them over.`;
-      dialogMood = 'neutral';
+      dialogText = `Good to catch you inside. I brought along my papers for "${r.loanOffer.title}" whenever you want to look them over.`;
       sfx.playBell();
     } else {
-      dialogText = `Hey there! ${r.activityLabel} right now — got a minute to talk?`;
-      dialogMood = 'warm';
+      dialogText = `${r.activityLabel} right now — got a minute to talk?`;
       sfx.playClick();
     }
     syncPauseState();
@@ -111,6 +133,57 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   };
 
   const renderHud = (): void => {
+    if (game.phase === 'ny-rush') {
+      hud.innerHTML = `
+        <div class="hud-left">
+          <button type="button" class="wood-btn" id="sc-menu-btn">Menu</button>
+          <div class="hud-stat"><span>NYC</span><strong>1855</strong></div>
+          <div class="hud-stat"><span>Clock</span><strong id="sc-clock">${game.getClockLabel()}</strong></div>
+          <div class="hud-stat"><span>Deposits</span><strong id="sc-vault">$${game.nyDepositsTaken}</strong></div>
+          <div class="hud-stat"><span>Served</span><strong id="sc-clients">${game.nyServed}</strong></div>
+        </div>
+        <div class="hud-right">
+          <button type="button" class="wood-btn" id="sc-ny-refill">Refill (R)</button>
+          <button type="button" class="wood-btn primary" id="sc-ny-skip">Closing Bell</button>
+        </div>
+      `;
+      hud.querySelector('#sc-menu-btn')?.addEventListener('click', () => {
+        sfx.playClick();
+        onExit();
+      });
+      hud.querySelector('#sc-ny-refill')?.addEventListener('click', () => {
+        game.refillNyDrawers();
+      });
+      hud.querySelector('#sc-ny-skip')?.addEventListener('click', () => {
+        game.triggerRobberyNow();
+        persist();
+        renderAll();
+      });
+      return;
+    }
+
+    if (game.phase === 'ny-robbery' || game.phase === 'westbound') {
+      hud.innerHTML = `
+        <div class="hud-left">
+          <button type="button" class="wood-btn" id="sc-menu-btn">Menu</button>
+          <div class="hud-stat"><span>${game.phase === 'ny-robbery' ? 'Act II' : 'Heading West'}</span><strong>${game.phase === 'ny-robbery' ? '5:00 PM' : '1855'}</strong></div>
+        </div>
+        <div class="hud-right">
+          <button type="button" class="wood-btn" id="sc-story-skip">Skip to Silver Creek</button>
+        </div>
+      `;
+      hud.querySelector('#sc-menu-btn')?.addEventListener('click', () => {
+        sfx.playClick();
+        onExit();
+      });
+      hud.querySelector('#sc-story-skip')?.addEventListener('click', () => {
+        game.arriveInSilverCreek();
+        persist();
+        renderAll();
+      });
+      return;
+    }
+
     const visitors = game.getBankVisitors().length;
     const goLabel = game.zone === 'bank' ? 'Go Town' : visitors > 0 ? `Go Bank (${visitors})` : 'Go Bank';
     hud.innerHTML = `
@@ -124,7 +197,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       <div class="hud-right">
         <button type="button" class="wood-btn${visitors > 0 && game.zone === 'town' ? ' primary' : ''}" id="sc-zone-btn">${goLabel}</button>
         <button type="button" class="wood-btn" id="sc-ledger-btn" aria-pressed="${openLedger}">Journal</button>
-        <button type="button" class="wood-btn" id="sc-endday-btn" title="Close branch early">End Day</button>
+        <button type="button" class="wood-btn" id="sc-endday-btn">End Day</button>
       </div>
     `;
 
@@ -165,6 +238,74 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   const renderModal = (): void => {
     syncPauseState();
 
+    // Act II: Scripted inside-job robbery conversation pane
+    if (game.phase === 'ny-robbery') {
+      const beat = ROBBERY_BEATS[Math.min(ROBBERY_BEATS.length - 1, game.robberyBeatIdx)]!;
+      modalWrap.className = 'sc-modal-wrap sc-dialogue-anchor';
+      modalWrap.style.display = 'flex';
+      modalWrap.innerHTML = `
+        <section class="parchment-panel sc-dialogue-box" aria-label="First Mercantile Robbery">
+          <div class="portrait-frame sc-portrait-dialog">
+            <canvas id="sc-portrait-rob" width="48" height="72"></canvas>
+          </div>
+          <div class="sc-dialogue-body">
+            <div class="sc-dialogue-header">
+              <div>
+                <strong class="sc-speaker-name">${beat.speaker}</strong>
+                <span class="sc-activity-tag">${beat.role}</span>
+              </div>
+              <span class="rel-badge" style="background:#8a3236;color:#f5ebd6">Act II · Inside Job</span>
+            </div>
+            <p class="sc-dialogue-text">${beat.text}</p>
+            <div class="sc-choice-row" style="justify-content:flex-end;">
+              <button type="button" class="wood-btn primary sc-choice-btn" id="sc-rob-next">${beat.button}</button>
+            </div>
+          </div>
+        </section>
+      `;
+      const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait-rob');
+      if (cv) paintPixelPortrait(cv, beat.kind);
+      modalWrap.querySelector('#sc-rob-next')?.addEventListener('click', () => {
+        game.advanceRobberyBeat();
+        lastRobberyIdx = game.robberyBeatIdx;
+        persist();
+        renderAll();
+      });
+      return;
+    }
+
+    // Westbound stagecoach interlude
+    if (game.phase === 'westbound') {
+      modalWrap.className = 'sc-modal-wrap sc-center';
+      modalWrap.style.display = 'flex';
+      modalWrap.innerHTML = `
+        <section class="parchment-panel sc-card" aria-label="Heading West to Silver Creek">
+          <div class="dossier-title-row">
+            <h2 class="dossier-title">Westbound · Two Weeks Later</h2>
+            <span class="proto-code" style="background:#9a4c2e">1855</span>
+          </div>
+          <p class="sc-dialogue-text" style="margin-bottom:8px;">
+            Blacklisted in Manhattan, you pawned your brass pocket watch in St. Joseph and boarded the western stage.
+            Now the coach rolls into dusty <strong>Silver Creek</strong> with just <strong>$35</strong> in your coat,
+            no references, and an empty plank bank shack waiting at the edge of Main Street.
+          </p>
+          <div class="sc-journal" style="margin-bottom:10px;">
+            <strong>Your Goal:</strong> Earn trust, take honest odd jobs to raise cash, win <strong>${CHARTER_CLIENT_GOAL} clients</strong> and
+            <strong>$${CHARTER_CASH_GOAL}</strong> to charter Silver Creek Bank — and build something no corrupt manager can steal.
+          </div>
+          <div class="summary-actions">
+            <button type="button" class="wood-btn primary" id="sc-arrive-btn">Step off the Stage</button>
+          </div>
+        </section>
+      `;
+      modalWrap.querySelector('#sc-arrive-btn')?.addEventListener('click', () => {
+        game.arriveInSilverCreek();
+        persist();
+        renderAll();
+      });
+      return;
+    }
+
     // Evening Summary
     if (game.phase === 'eveningSummary') {
       const rumor = game.getCurrentRumor();
@@ -180,7 +321,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
             <div class="summary-metric"><span>Deposits</span><strong>$${game.deposits}</strong></div>
             <div class="summary-metric"><span>Lent Out</span><strong>$${game.lentOut}</strong></div>
             <div class="summary-metric"><span>Trust</span><strong>${game.townTrust}%</strong></div>
-            <div class="summary-metric"><span>Prosperity</span><strong>${game.townProsperity}</strong></div>
+            <div class="summary-metric"><span>Clients</span><strong>${game.getClientsCount()}/6</strong></div>
           </div>
           <div class="memory-list">
             ${game.eveningLog
@@ -206,7 +347,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
             </div>
           </div>
           <div class="summary-actions" style="margin-top:8px;">
-            <button type="button" class="wood-btn" id="sc-sum-reset">New Game</button>
+            <button type="button" class="wood-btn" id="sc-sum-reset">Replay from NY</button>
             <button type="button" class="wood-btn primary" id="sc-sum-next">Open Day ${game.day}</button>
           </div>
         </section>
@@ -220,7 +361,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       });
       modalWrap.querySelector('#sc-sum-reset')?.addEventListener('click', () => {
         sfx.playClick();
-        game.reset();
+        game.resetFullStory();
         syncPauseState();
         persist();
         renderAll();
@@ -237,7 +378,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         return;
       }
 
-      // Formal Bank Loan Inquiry Sheet — ONLY shown when they actually come in for a loan!
+      // Bank-Only Formal Loan Papers Sheet (zero fake % odds!)
       if (showLoanSheet && r.loanOffer && !r.loanDeclined && r.locationZone === 'bank' && r.visitReason === 'loan') {
         const offer = r.loanOffer;
         modalWrap.className = 'sc-modal-wrap sc-center';
@@ -250,7 +391,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
             </div>
             <div class="loan-card-header">
               <div class="portrait-frame sc-portrait-hd">
-                <canvas id="sc-portrait-hd" width="96" height="144"></canvas>
+                <canvas id="sc-portrait-hd" width="48" height="72"></canvas>
               </div>
               <div class="loan-who">
                 <div class="loan-who-top">
@@ -264,14 +405,14 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
             </div>
 
             <div class="sc-fact-grid">
-              <div class="sc-fact"><span>Loan Terms</span><strong>$${offer.amount} · +$${offer.interest} interest (${offer.termDays}d)</strong></div>
-              <div class="sc-fact"><span>Offered Collateral</span><strong>${offer.collateral} (~$${offer.collateralValue})</strong></div>
+              <div class="sc-fact"><span>Loan Terms</span><strong>$${offer.amount} · +$${offer.interest} (${offer.termDays}d)</strong></div>
+              <div class="sc-fact"><span>Collateral</span><strong>${offer.collateral} (~$${offer.collateralValue})</strong></div>
               <div class="sc-fact${r.income.known ? '' : ' unknown'}">
                 <span>Est. Income</span>
                 <strong>${r.income.known ? r.income.label : r.income.hint}</strong>
               </div>
               <div class="sc-fact${r.assets.known ? '' : ' unknown'}">
-                <span>Declared Assets</span>
+                <span>Assets</span>
                 <strong>${r.assets.known ? r.assets.label : r.assets.hint}</strong>
               </div>
               <div class="sc-fact${r.debts.known ? '' : ' unknown'}">
@@ -279,8 +420,8 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                 <strong>${r.debts.known ? r.debts.label : r.debts.hint}</strong>
               </div>
               <div class="sc-fact">
-                <span>Account History</span>
-                <strong>${r.isClient ? `Client · $${r.accountBalance} balance` : 'No account on file yet'}</strong>
+                <span>Account</span>
+                <strong>${r.isClient ? `Client ($${r.accountBalance} bal)` : 'No account yet'}</strong>
               </div>
             </div>
 
@@ -300,7 +441,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         `;
 
         const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait-hd');
-        if (cv) paintPortrait32(cv, r.id, dialogMood);
+        if (cv) paintPixelPortrait(cv, r.kind);
 
         modalWrap.querySelector('#sc-loan-back')?.addEventListener('click', () => {
           sfx.playClick();
@@ -309,20 +450,14 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         });
         modalWrap.querySelector('#sc-loan-approve')?.addEventListener('click', () => {
           const res = game.decideLoan(r.id, 'approve');
-          if (res.ok) sfx.playCoin();
-          else sfx.playGrumble();
           dialogText = res.note;
-          dialogMood = res.ok ? 'excited' : 'guarded';
           showLoanSheet = false;
           persist();
           renderAll();
         });
         modalWrap.querySelector('#sc-loan-secure')?.addEventListener('click', () => {
           const res = game.decideLoan(r.id, 'secured');
-          if (res.ok) sfx.playVault();
-          else sfx.playGrumble();
           dialogText = res.note;
-          dialogMood = res.ok ? 'warm' : 'guarded';
           showLoanSheet = false;
           persist();
           renderAll();
@@ -331,7 +466,6 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
           const res = game.decideLoan(r.id, 'decline');
           sfx.playClick();
           dialogText = res.note;
-          dialogMood = 'guarded';
           showLoanSheet = false;
           persist();
           renderAll();
@@ -339,14 +473,14 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         return;
       }
 
-      // Warm Stardew-style bottom Conversation Pane (NO financial tables!)
+      // 16-bit Conversation Pane (NO financial grids in town!)
       const choices = game.getConversationChoices(r);
       modalWrap.className = 'sc-modal-wrap sc-dialogue-anchor';
       modalWrap.style.display = 'flex';
       modalWrap.innerHTML = `
         <section class="parchment-panel sc-dialogue-box" aria-label="Conversation with ${r.name}">
           <div class="portrait-frame sc-portrait-dialog">
-            <canvas id="sc-portrait-dlg" width="96" height="144"></canvas>
+            <canvas id="sc-portrait-dlg" width="48" height="72"></canvas>
           </div>
           <div class="sc-dialogue-body">
             <div class="sc-dialogue-header">
@@ -354,9 +488,9 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                 <strong class="sc-speaker-name">${r.name}</strong>
                 <span class="sc-activity-tag">${r.activityLabel}</span>
               </div>
-              <div class="sc-rapport-group" title="Rapport: ${stageLabel(r.stage)}">
+              <div class="sc-rapport-group">
                 <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
-                <span class="sc-pips">${rapportHearts(r.rapport)}</span>
+                <span class="sc-pips">${rapportPips(r.rapport)}</span>
               </div>
             </div>
             <p class="sc-dialogue-text">${dialogText}</p>
@@ -366,7 +500,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                   (c) => `
                 <button
                   type="button"
-                  class="wood-btn sc-choice-btn${c.kind === 'loan' ? ' primary' : c.kind === 'talk' ? ' sc-talk-btn' : ''}"
+                  class="wood-btn sc-choice-btn${c.kind === 'loan' || c.kind === 'truth' ? ' primary' : c.kind === 'work' || c.kind === 'talk' ? ' sc-talk-btn' : ''}"
                   data-choice="${c.id}"
                   ${c.disabled ? 'disabled' : ''}
                 >${c.label}</button>
@@ -380,7 +514,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       `;
 
       const cv = modalWrap.querySelector<HTMLCanvasElement>('#sc-portrait-dlg');
-      if (cv) paintPortrait32(cv, r.id, dialogMood);
+      if (cv) paintPixelPortrait(cv, r.kind);
 
       modalWrap.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -388,10 +522,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
           const res = game.talkWith(r.id, cid);
           sfx.playClick();
           dialogText = res.reply;
-          dialogMood = res.mood;
-          if (res.openLoanSheet) {
-            showLoanSheet = true;
-          }
+          if (res.openLoanSheet) showLoanSheet = true;
           persist();
           renderAll();
         });
@@ -408,25 +539,34 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       return;
     }
 
-    // Bank Journal & Quiet Vault Ledger (notes only — raw asset/debt sheet only opens during a Bank Loan visit!)
+    // Bank Journal & Charter Progress
     if (openLedger) {
       const rumor = game.getCurrentRumor();
+      const canCharter = game.canCharterBank();
       const secLabel =
         game.securityLevel === 2 ? 'Deputy ($40/d)' : game.securityLevel === 1 ? 'Watchman ($20/d)' : 'Door Bolt ($0/d)';
       modalWrap.className = 'sc-modal-wrap sc-center';
       modalWrap.style.display = 'flex';
       modalWrap.innerHTML = `
-        <section class="parchment-panel sc-card" aria-label="Bank Journal & Directory">
+        <section class="parchment-panel sc-card" aria-label="Silver Creek Journal">
           <div class="dossier-title-row">
-            <h2 class="dossier-title">Silver Creek Journal · Day ${game.day}</h2>
+            <h2 class="dossier-title">${game.chartered ? 'Silver Creek Bank Ledger' : 'Bank Shack Journal'} · Day ${game.day}</h2>
             <button type="button" class="wood-btn" id="sc-close-ledger">Close</button>
           </div>
           <div class="summary-grid" style="margin:4px 0 8px;">
-            <div class="summary-metric"><span>Vault</span><strong>$${game.vaultCash}</strong></div>
+            <div class="summary-metric"><span>Cash</span><strong>$${game.vaultCash}</strong></div>
             <div class="summary-metric"><span>Deposits</span><strong>$${game.deposits}</strong></div>
             <div class="summary-metric"><span>Reserve</span><strong>${game.getActualReservePct()}%</strong></div>
-            <div class="summary-metric"><span>Lent Out</span><strong>$${game.lentOut}</strong></div>
+            <div class="summary-metric"><span>Charter</span><strong>${game.chartered ? 'SEALED!' : `$${game.vaultCash}/$${CHARTER_CASH_GOAL}`}</strong></div>
           </div>
+          ${
+            !game.chartered
+              ? `<div class="sc-journal" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>Charter Goal: <strong>$${CHARTER_CASH_GOAL}</strong> cash &amp; <strong>${CHARTER_CLIENT_GOAL}</strong> clients (${game.getClientsCount()}/${CHARTER_CLIENT_GOAL})</span>
+                  <button type="button" class="wood-btn primary" id="sc-charter-btn" ${canCharter ? '' : 'disabled'}>Charter Bank</button>
+                </div>`
+              : ''
+          }
           <div class="report-row" style="margin-bottom:6px;">
             <strong>Gazette · ${rumor.headline}</strong>
             <div>${rumor.body}</div>
@@ -436,6 +576,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
             <button type="button" class="wood-btn" id="sc-res-dn">Goal Res -5%</button>
             <span class="sc-res-label">Goal ${game.targetReservePct}%</span>
             <button type="button" class="wood-btn" id="sc-res-up">Goal Res +5%</button>
+            <button type="button" class="wood-btn" id="sc-restart-story">Replay NY</button>
           </div>
           <div class="memory-list" style="margin-top:6px;">
             ${game.residents
@@ -447,33 +588,14 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
                   <span class="rel-badge" style="background:${stageColor(r.stage)};color:#f5ebd6">${stageLabel(r.stage)}</span>
                 </div>
                 <div class="memory-meta">
-                  ${r.locationZone === 'bank' ? 'Currently inside Silver Creek Bank' : r.homeLabel}
-                  ${r.journal.length > 0 ? ` · “${r.journal[r.journal.length - 1]}”` : ' · Haven’t spoken much yet'}
+                  ${r.locationZone === 'bank' ? 'Currently inside Bank' : r.homeLabel}
+                  ${r.journal.length > 0 ? ` · “${r.journal[r.journal.length - 1]}”` : ' · Haven’t spoken yet'}
                 </div>
               </div>
             `,
               )
               .join('')}
           </div>
-          ${
-            game.activeLoans.length > 0
-              ? `
-            <div class="active-notes-block">
-              <div class="panel-heading"><h2>Active Notes (${game.activeLoans.length})</h2></div>
-              ${game.activeLoans
-                .map(
-                  (l) => `
-                <div class="active-note-line">
-                  <span>${l.residentName} · ${l.title}${l.secured ? ' (Secured)' : ''}</span>
-                  <strong>Due Day ${l.dueDay} · $${l.principal + l.interest}</strong>
-                </div>
-              `,
-                )
-                .join('')}
-            </div>
-          `
-              : ''
-          }
         </section>
       `;
 
@@ -481,6 +603,11 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         sfx.playClick();
         openLedger = false;
         syncPauseState();
+        renderAll();
+      });
+      modalWrap.querySelector('#sc-charter-btn')?.addEventListener('click', () => {
+        game.charterBank();
+        persist();
         renderAll();
       });
       modalWrap.querySelector('#sc-sec-cycle')?.addEventListener('click', () => {
@@ -501,12 +628,18 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         persist();
         renderModal();
       });
+      modalWrap.querySelector('#sc-restart-story')?.addEventListener('click', () => {
+        sfx.playBell();
+        openLedger = false;
+        game.resetFullStory();
+        syncPauseState();
+        persist();
+        renderAll();
+      });
       modalWrap.querySelectorAll<HTMLElement>('[data-open-res]').forEach((row) => {
         row.addEventListener('click', () => {
-          const id = row.dataset.openRes;
-          const target = id ? game.getResident(id) : null;
-          if (!target) return;
-          openResidentConversation(target);
+          const target = row.dataset.openRes ? game.getResident(row.dataset.openRes) : null;
+          if (target) openResidentConversation(target);
         });
       });
       return;
@@ -517,31 +650,35 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
   };
 
   const renderToast = (): void => {
-    if (openResidentId) {
+    if (openResidentId || game.phase === 'ny-robbery' || game.phase === 'westbound') {
       toast.style.display = 'none';
       return;
     }
     toast.style.display = '';
-    if (game.uiPaused) {
+    if (game.phase === 'ny-rush') {
+      toast.textContent = game.toastTimer > 0 ? game.toastText : 'First Mercantile Trust · Click W1/W2 to serve depositors · R refills';
+    } else if (game.uiPaused) {
       toast.textContent = 'Time paused while reading journal & decisions';
     } else if (game.toastTimer > 0) {
       toast.textContent = game.toastText;
     } else {
       toast.textContent =
         game.zone === 'bank'
-          ? 'WASD/Tap to walk · Speak with waiting visitors, Ledger, Vault, or South Door'
-          : 'WASD/Tap to walk · Watch residents follow their daily routines & tap to chat';
+          ? 'WASD/Tap to walk · Speak with visitors, Journal, Lockbox, or South Door'
+          : 'WASD/Tap to walk · Meet neighbors, take odd jobs & build your stake';
     }
   };
 
   const renderAll = (): void => {
+    lastPhase = game.phase;
+    lastRobberyIdx = game.robberyBeatIdx;
     renderHud();
     renderModal();
     renderToast();
   };
 
   const interactNearest = (): void => {
-    if (openResidentId || openLedger || game.phase !== 'playing') return;
+    if (game.phase !== 'playing' || openResidentId || openLedger) return;
 
     if (game.zone === 'bank') {
       const visitor = game
@@ -551,10 +688,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         openResidentConversation(visitor);
         return;
       }
-      if (
-        Math.hypot(game.playerX - 148, game.playerY - 178) <= 46 ||
-        Math.hypot(game.playerX - 494, game.playerY - 178) <= 46
-      ) {
+      if (Math.hypot(game.playerX - 148, game.playerY - 178) <= 46 || Math.hypot(game.playerX - 494, game.playerY - 178) <= 46) {
         sfx.playClick();
         openLedger = true;
         syncPauseState();
@@ -585,16 +719,16 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     }
   };
 
-  const offClick = input.onClick((vx, vy) => {
+  const offClick = input.onClick((wx, wy) => {
+    if (game.phase === 'ny-rush') {
+      game.handleNyClick(wx, wy);
+      persist();
+      return;
+    }
     if (game.uiPaused || game.phase !== 'playing') return;
-    // Map 960×540 canvas coordinates back to logical 640×360 world coordinates
-    const wx = vx / RENDER_SCALE;
-    const wy = vy / RENDER_SCALE;
 
     if (game.zone === 'bank') {
-      const visitor = game
-        .getBankVisitors()
-        .find((r) => Math.hypot(wx - r.bankSpotX, wy - (r.bankSpotY - 18)) <= 30);
+      const visitor = game.getBankVisitors().find((r) => Math.hypot(wx - r.bankSpotX, wy - (r.bankSpotY - 10)) <= 28);
       if (visitor) {
         openResidentConversation(visitor);
         return;
@@ -625,7 +759,7 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
     }
 
     const tapped = game.residents.find(
-      (r) => r.locationZone === 'town' && Math.hypot(wx - r.townX, wy - (r.townY - 18)) <= 30,
+      (r) => r.locationZone === 'town' && Math.hypot(wx - r.townX, wy - (r.townY - 10)) <= 28,
     );
     if (tapped) {
       openResidentConversation(tapped);
@@ -660,9 +794,25 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       }
       return;
     }
+    if (game.phase === 'ny-rush') {
+      if (code === 'Digit1') game.serveNyWindow(0);
+      else if (code === 'Digit2') game.serveNyWindow(1);
+      else if (code === 'KeyR') game.refillNyDrawers();
+      return;
+    }
     if (code === 'KeyE' || code === 'Enter') {
-      interactNearest();
-    } else if (code === 'Tab' || code === 'KeyL') {
+      if (game.phase === 'ny-robbery') {
+        game.advanceRobberyBeat();
+        persist();
+        renderAll();
+      } else if (game.phase === 'westbound') {
+        game.arriveInSilverCreek();
+        persist();
+        renderAll();
+      } else {
+        interactNearest();
+      }
+    } else if ((code === 'Tab' || code === 'KeyL') && game.phase === 'playing') {
       sfx.playClick();
       openResidentId = null;
       showLoanSheet = false;
@@ -679,22 +829,25 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
 
   return {
     update(dt: number): void {
-      const move = game.uiPaused ? { dx: 0, dy: 0 } : input.getMoveVector();
+      const move = game.uiPaused || game.phase !== 'playing' ? { dx: 0, dy: 0 } : input.getMoveVector();
       const prevZone = game.zone;
       const prevVisitors = game.getBankVisitors().length;
       game.update(dt, move.dx, move.dy);
       renderer.update(dt);
 
-      if (game.zone !== prevZone || game.phase !== lastPhase || game.getBankVisitors().length !== prevVisitors) {
-        lastPhase = game.phase;
-        syncPauseState();
-        persist();
+      if (
+        game.phase !== lastPhase ||
+        game.robberyBeatIdx !== lastRobberyIdx ||
+        game.zone !== prevZone ||
+        game.getBankVisitors().length !== prevVisitors
+      ) {
         renderAll();
+        persist();
         return;
       }
 
       syncTimer += dt;
-      if (syncTimer >= 0.4) {
+      if (syncTimer >= 0.35) {
         syncTimer = 0;
         const clockEl = hud.querySelector('#sc-clock');
         const dayEl = hud.querySelector('#sc-day');
@@ -702,8 +855,8 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
         const clientsEl = hud.querySelector('#sc-clients');
         if (clockEl) clockEl.textContent = game.getClockLabel();
         if (dayEl) dayEl.textContent = String(game.day);
-        if (vaultEl) vaultEl.textContent = `$${game.vaultCash}`;
-        if (clientsEl) clientsEl.textContent = `${game.getClientsCount()}/6`;
+        if (vaultEl) vaultEl.textContent = game.phase === 'ny-rush' ? `$${game.nyDepositsTaken}` : `$${game.vaultCash}`;
+        if (clientsEl) clientsEl.textContent = game.phase === 'ny-rush' ? String(game.nyServed) : `${game.getClientsCount()}/6`;
         renderToast();
         persist();
       }
@@ -712,14 +865,13 @@ function mountSilverCreekGame(context: PrototypeContext): PrototypeHandle {
       renderer.render(ctx, game);
     },
     destroy(): void {
+      game.onSfx = null;
       offClick();
       offKey();
       hud.remove();
       modalWrap.remove();
       toast.remove();
       document.getElementById('app')?.classList.remove('modal-open');
-      // Restore 16-bit 640×360 virtual surface for Prototype Lab P0-P5
-      surface.setVirtualSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, false);
     },
   };
 }
@@ -728,13 +880,13 @@ export const silverCreekGame: PrototypeDefinition = {
   meta: {
     id: 'silver-creek-game',
     code: 'GAME',
-    title: 'Silver Creek v0.2',
-    pillar: '32-Bit Slice',
-    question: 'Does chatting with townsfolk on daily routines make earning business & reading loan papers feel genuine?',
+    title: 'Silver Creek v0.3',
+    pillar: '16-Bit Story Arc',
+    question: 'Does getting framed in New York and starting west with $35 make earning town trust feel unforgettable?',
     scope: [
-      '32-bit HD (960×540) Bank & Main Street with bespoke shaded portraits',
-      'Hour-by-hour townsfolk routines & live Bank loan visits',
-      'Conversation-focused pane — financials appear only for loan papers',
+      'Act I: Playable 16-bit Manhattan corporate deposit rush (First Mercantile)',
+      'Act II: Inside-job robbery — framed & fired by Mr. Hargrove',
+      'Act III: Westbound with $35, daily routines, odd jobs & bank chartering',
     ],
     status: 'ready',
     accent: '#3f6a4d',

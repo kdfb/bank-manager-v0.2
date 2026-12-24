@@ -1,8 +1,8 @@
-import type { CharacterId, PortraitMood } from './art32.ts';
+import type { CharacterArchetype } from '../core/render/sprites.ts';
 
 export type WorldZone = 'bank' | 'town';
 export type RelationshipStage = 'stranger' | 'acquaintance' | 'client' | 'ally';
-export type GamePhase = 'playing' | 'eveningSummary';
+export type StoryPhase = 'ny-rush' | 'ny-robbery' | 'westbound' | 'playing' | 'eveningSummary';
 
 export interface FactField {
   known: boolean;
@@ -25,7 +25,7 @@ export interface LoanOfferDef {
 }
 
 export interface RoutineStop {
-  until: number; // 0..1 day progress (0 = 9:00 AM, 1 = 5:00 PM)
+  until: number;
   zone: WorldZone;
   x: number;
   y: number;
@@ -35,15 +35,16 @@ export interface RoutineStop {
 export interface ConversationChoice {
   id: string;
   label: string;
-  kind: 'talk' | 'gossip' | 'invite' | 'project' | 'loan';
+  kind: 'talk' | 'work' | 'gossip' | 'truth' | 'invite' | 'project' | 'loan';
   disabled?: boolean;
 }
 
 export interface ResidentProfile {
-  id: Exclude<CharacterId, 'banker'>;
+  id: 'clara' | 'gus' | 'martha' | 'evie' | 'cole' | 'silas';
   name: string;
   role: string;
   homeLabel: string;
+  kind: CharacterArchetype;
   townX: number;
   townY: number;
   bankSpotX: number;
@@ -62,18 +63,18 @@ export interface ResidentProfile {
   income: FactField;
   assets: FactField;
   debts: FactField;
-  secretNote: string;
-  rapport: number; // 0..100
+  rapport: number;
   stage: RelationshipStage;
   isClient: boolean;
   accountBalance: number;
   depositWeekly: number;
   met: boolean;
   chattedToday: boolean;
+  helpedToday: boolean;
+  oddJob?: { label: string; pay: number; reply: string };
   visitingBank: boolean;
   visitReason: 'none' | 'deposit' | 'loan';
-  loanReadyToVisit: boolean; // set when rapport high enough for them to come into branch
-  loanVisited: boolean; // true once formally reviewed at the branch
+  loanReadyToVisit: boolean;
   journal: string[];
   loanOffer: LoanOfferDef | null;
   loanDeclined: boolean;
@@ -83,7 +84,19 @@ export interface ResidentProfile {
     desc: string;
     funded: boolean;
   };
-  mood: PortraitMood;
+}
+
+export interface NyPatron {
+  id: number;
+  kind: CharacterArchetype;
+  windowIdx: 0 | 1;
+  x: number;
+  y: number;
+  targetY: number;
+  amount: number;
+  patience: number;
+  maxPatience: number;
+  leaving: boolean;
 }
 
 export interface ActiveLoan {
@@ -124,188 +137,135 @@ export interface TownBuildingRect {
   doorX: number;
   doorY: number;
   roofColor: string;
-  roofShade: string;
   wallColor: string;
-  wallShade: string;
-  trimColor: string;
 }
 
-// Logical world space is 640×360; renderer renders at 1.5× = 960×540 true 32-bit HD resolution!
-export const WORLD_LOGICAL_W = 640;
-export const WORLD_LOGICAL_H = 360;
-export const RENDER_SCALE = 1.5;
-export const HD_WIDTH = 960;
-export const HD_HEIGHT = 540;
+export interface RobberyBeat {
+  speaker: string;
+  role: string;
+  kind: CharacterArchetype;
+  text: string;
+  button: string;
+}
 
-export const DAY_LENGTH_SEC = 140; // Calm ~2.3 min day (9:00 AM to 5:00 PM)
-export const START_HOUR = 9;
-export const END_HOUR = 17;
-export const STARTING_CAPITAL = 650;
-
-export const TOWN_BUILDINGS: readonly TownBuildingRect[] = [
+export const ROBBERY_BEATS: readonly RobberyBeat[] = [
   {
-    id: 'bank',
-    name: 'SILVER CREEK BANK',
-    x: 256,
-    y: 48,
-    w: 128,
-    h: 86,
-    doorX: 320,
-    doorY: 134,
-    roofColor: '#543525',
-    roofShade: '#362116',
-    wallColor: '#e8d7b9',
-    wallShade: '#cbb490',
-    trimColor: '#d4af55',
+    speaker: 'Masked Outlaw',
+    role: 'Holdup Leader',
+    kind: 'prospector',
+    text: '"Nobody breathe! Closing bell is over — every sack of today’s Manhattan deposits comes out of that vault right now!"',
+    button: 'Watch closely...',
   },
   {
-    id: 'goods',
-    name: 'BOONE DRY GOODS',
-    x: 34,
-    y: 62,
-    w: 108,
-    h: 72,
-    doorX: 88,
-    doorY: 134,
-    roofColor: '#7c3a2d',
-    roofShade: '#52221a',
-    wallColor: '#cca67a',
-    wallShade: '#a68259',
-    trimColor: '#4e3324',
+    speaker: 'You (Junior Clerk)',
+    role: 'Teller Cage 1',
+    kind: 'banker',
+    text: 'Wait... from behind the brass bars you see Mr. Hargrove quietly slip the spare Vault key into the lead robber’s palm. It is an inside job!',
+    button: 'Confront Hargrove',
   },
   {
-    id: 'assay',
-    name: 'GORGE ASSAY',
-    x: 152,
-    y: 68,
-    w: 92,
-    h: 66,
-    doorX: 198,
-    doorY: 134,
-    roofColor: '#5e564e',
-    roofShade: '#3d3732',
-    wallColor: '#b59674',
-    wallShade: '#8c7053',
-    trimColor: '#3f2c20',
+    speaker: 'Mr. Hargrove',
+    role: 'Branch Manager · First Mercantile',
+    kind: 'banker',
+    text: '"Watch Captain! Arrest this clerk! He left the iron vault unlatched while tallying drawers — I caught him hiding the deposit slips!"',
+    button: 'Try to defend yourself',
   },
   {
-    id: 'gazette',
-    name: 'CREEK GAZETTE',
-    x: 398,
-    y: 66,
-    w: 98,
-    h: 68,
-    doorX: 447,
-    doorY: 134,
-    roofColor: '#38516b',
-    roofShade: '#233547',
-    wallColor: '#ded0b6',
-    wallShade: '#baa98c',
-    trimColor: '#4d3a2c',
-  },
-  {
-    id: 'sheriff',
-    name: 'SHERIFF OFFICE',
-    x: 506,
-    y: 64,
-    w: 96,
-    h: 70,
-    doorX: 554,
-    doorY: 134,
-    roofColor: '#4d443c',
-    roofShade: '#302924',
-    wallColor: '#bd976f',
-    wallShade: '#967450',
-    trimColor: '#d4af55',
-  },
-  {
-    id: 'ranch',
-    name: 'CALDWELL BARN',
-    x: 48,
-    y: 254,
-    w: 112,
-    h: 74,
-    doorX: 104,
-    doorY: 254,
-    roofColor: '#822d30',
-    roofShade: '#541a1d',
-    wallColor: '#b37b4d',
-    wallShade: '#875832',
-    trimColor: '#f2e6cf',
+    speaker: 'Watch Captain',
+    role: 'Manhattan Precinct',
+    kind: 'sheriff',
+    text: '"Mr. Hargrove’s name is on the charter and yours isn’t, son. Pack your coat. You are fired, blacklisted on Wall Street, and lucky to leave town with train fare."',
+    button: 'Take the train west',
   },
 ];
 
-// Daily hour-by-hour town routines (0.0 = 9:00 AM, 0.25 = 11:00 AM, 0.5 = 1:00 PM, 0.75 = 3:00 PM, 1.0 = 5:00 PM)
-export const ROUTINE_SCHEDULES: Record<Exclude<CharacterId, 'banker'>, readonly RoutineStop[]> = {
+export const NY_SHIFT_SEC = 34; // Brisk playable corporate day rush before 5:00 PM robbery!
+export const DAY_LENGTH_SEC = 140; // Calm ~2.3 min day in Silver Creek
+export const START_HOUR = 9;
+export const END_HOUR = 17;
+export const WESTERN_START_CASH = 35; // Almost no money to rub together!
+export const CHARTER_CASH_GOAL = 250;
+export const CHARTER_CLIENT_GOAL = 2;
+
+export const TOWN_BUILDINGS: readonly TownBuildingRect[] = [
+  { id: 'bank', name: 'OLD BANK SHACK', x: 256, y: 52, w: 128, h: 82, doorX: 320, doorY: 134, roofColor: '#4e3324', wallColor: '#bfa481' },
+  { id: 'goods', name: 'BOONE DRY GOODS', x: 34, y: 66, w: 108, h: 68, doorX: 88, doorY: 134, roofColor: '#6d392e', wallColor: '#c9a67d' },
+  { id: 'assay', name: 'GORGE ASSAY', x: 152, y: 72, w: 92, h: 62, doorX: 198, doorY: 134, roofColor: '#595149', wallColor: '#b39574' },
+  { id: 'gazette', name: 'CREEK GAZETTE', x: 398, y: 70, w: 98, h: 64, doorX: 447, doorY: 134, roofColor: '#364d63', wallColor: '#d9cbb3' },
+  { id: 'sheriff', name: 'SHERIFF OFFICE', x: 506, y: 68, w: 96, h: 66, doorX: 554, doorY: 134, roofColor: '#4a433d', wallColor: '#b8946e' },
+  { id: 'ranch', name: 'CALDWELL BARN', x: 48, y: 254, w: 112, h: 72, doorX: 104, doorY: 254, roofColor: '#7a2c30', wallColor: '#ad784c' },
+];
+
+export const ROUTINE_SCHEDULES: Record<ResidentProfile['id'], readonly RoutineStop[]> = {
   clara: [
     { until: 0.22, zone: 'town', x: 88, y: 162, activity: 'Opening Dry Goods' },
     { until: 0.38, zone: 'town', x: 168, y: 174, activity: 'Checking freight crates' },
     { until: 0.56, zone: 'town', x: 432, y: 166, activity: 'Trading news with Evie' },
     { until: 0.76, zone: 'town', x: 96, y: 162, activity: 'Tending store counter' },
-    { until: 1.0, zone: 'town', x: 120, y: 184, activity: 'Sweeping the boardwalk' },
+    { until: 1.0, zone: 'town', x: 120, y: 184, activity: 'Sweeping boardwalk' },
   ],
   gus: [
     { until: 0.2, zone: 'town', x: 198, y: 162, activity: 'Checking assay scales' },
     { until: 0.4, zone: 'town', x: 118, y: 170, activity: 'Pricing blasting powder' },
-    { until: 0.65, zone: 'town', x: 562, y: 248, activity: 'Panning Silver Creek' },
-    { until: 0.85, zone: 'town', x: 526, y: 176, activity: 'Chatting near Sheriff Office' },
-    { until: 1.0, zone: 'town', x: 204, y: 164, activity: 'Heading back to Assay' },
+    { until: 0.65, zone: 'town', x: 554, y: 248, activity: 'Panning Silver Creek' },
+    { until: 0.85, zone: 'town', x: 526, y: 176, activity: 'Chatting near Sheriff' },
+    { until: 1.0, zone: 'town', x: 204, y: 164, activity: 'Returning to Assay' },
   ],
   martha: [
-    { until: 0.24, zone: 'town', x: 126, y: 232, activity: 'Checking morning chores' },
-    { until: 0.46, zone: 'town', x: 102, y: 176, activity: 'Dropping butter at Dry Goods' },
-    { until: 0.66, zone: 'town', x: 356, y: 206, activity: 'Strolling Main Street' },
-    { until: 0.86, zone: 'town', x: 492, y: 238, activity: 'Walking by the creek meadow' },
-    { until: 1.0, zone: 'town', x: 122, y: 232, activity: 'Closing the barn gate' },
+    { until: 0.24, zone: 'town', x: 126, y: 232, activity: 'Morning barn chores' },
+    { until: 0.46, zone: 'town', x: 102, y: 176, activity: 'Delivering butter' },
+    { until: 0.66, zone: 'town', x: 356, y: 206, activity: 'Walking Main Street' },
+    { until: 0.86, zone: 'town', x: 492, y: 238, activity: 'Checking creek meadow' },
+    { until: 1.0, zone: 'town', x: 122, y: 232, activity: 'Closing barn gate' },
   ],
   evie: [
     { until: 0.28, zone: 'town', x: 446, y: 162, activity: 'Setting morning type' },
-    { until: 0.48, zone: 'town', x: 280, y: 174, activity: 'Gathering Main Street news' },
-    { until: 0.68, zone: 'town', x: 538, y: 168, activity: 'Checking Sheriff docket' },
-    { until: 0.88, zone: 'town', x: 446, y: 162, activity: 'Editing tomorrow’s edition' },
-    { until: 1.0, zone: 'town', x: 568, y: 222, activity: 'Evening walk by the creek' },
+    { until: 0.48, zone: 'town', x: 280, y: 174, activity: 'Gathering town news' },
+    { until: 0.68, zone: 'town', x: 538, y: 168, activity: 'Reading Sheriff docket' },
+    { until: 0.88, zone: 'town', x: 446, y: 162, activity: 'Editing Gazette' },
+    { until: 1.0, zone: 'town', x: 556, y: 222, activity: 'Walking by creek' },
   ],
   cole: [
     { until: 0.25, zone: 'town', x: 552, y: 162, activity: 'Reading wanted bills' },
     { until: 0.5, zone: 'town', x: 300, y: 186, activity: 'Patrolling Main Street' },
-    { until: 0.72, zone: 'town', x: 458, y: 176, activity: 'Checking in at Gazette' },
-    { until: 0.88, zone: 'town', x: 212, y: 224, activity: 'Checking south barn road' },
-    { until: 1.0, zone: 'town', x: 342, y: 164, activity: 'Watching the bank front' },
+    { until: 0.72, zone: 'town', x: 458, y: 176, activity: 'Checking at Gazette' },
+    { until: 0.88, zone: 'town', x: 212, y: 224, activity: 'Checking barn road' },
+    { until: 1.0, zone: 'town', x: 342, y: 164, activity: 'Watching bank door' },
   ],
   silas: [
-    { until: 0.2, zone: 'town', x: 492, y: 204, activity: 'Stepping off the stage road' },
-    { until: 0.44, zone: 'town', x: 342, y: 166, activity: 'Waiting outside the Bank' },
-    { until: 0.66, zone: 'town', x: 430, y: 196, activity: 'Talking up rail plots' },
-    { until: 0.86, zone: 'town', x: 244, y: 216, activity: 'Walking the boardwalk' },
-    { until: 1.0, zone: 'town', x: 518, y: 206, activity: 'Heading toward the inn' },
+    { until: 0.2, zone: 'town', x: 492, y: 204, activity: 'Off the stage road' },
+    { until: 0.44, zone: 'town', x: 342, y: 166, activity: 'Sizing up old bank' },
+    { until: 0.66, zone: 'town', x: 430, y: 196, activity: 'Pushing rail plots' },
+    { until: 0.86, zone: 'town', x: 244, y: 216, activity: 'Walking boardwalk' },
+    { until: 1.0, zone: 'town', x: 518, y: 206, activity: 'Heading to the inn' },
   ],
 };
 
 const DAILY_RUMORS: readonly DayRumor[] = [
   {
     day: 1,
-    headline: 'First Ledger Open in Silver Creek',
-    body: 'Townsfolk still keep coins tucked in floorboard tins. Walk Main Street, visit with neighbors, and earn their trust naturally.',
+    headline: 'Stranded Clerk Reopens Old Bank Shack',
+    body: 'Word is a fired Manhattan clerk arrived off the stage with barely $35. Neighbors are curious — and cautious.',
   },
   {
     day: 2,
-    headline: 'Freight Wagons Late Over the Pass',
-    body: 'Storekeepers are waiting on flour shipments; keep some cash liquid in the Vault just in case neighbors drop in needing short coin.',
+    headline: 'New York Telegraph Mentions Mercantile Heist',
+    body: 'Evie Hart received a brief wire naming First Mercantile Trust. Honest talk on Main Street goes a long way.',
   },
   {
     day: 3,
-    headline: 'Thin Quartz Vein Reported at Red Gorge',
-    body: 'Prospectors are loud about strikes, yet Sheriff Cole reminds lenders to check unpaid store tabs before handing out cash.',
+    headline: 'Freight Wagons Late Over the Pass',
+    body: 'Storekeepers want steady hands and liquid coin if rain holds back deliveries.',
   },
   {
     day: 4,
-    headline: 'Rail Surveyors Seen Near Creek Bend',
-    body: 'Silas Vance is talking up quick railroad stakes. Drop by the Gazette or Sheriff Office to hear what county books actually say.',
+    headline: 'Eastern Rail Agent Draws Eyebrows',
+    body: 'Silas Vance carries flashy letters from New York — ask Evie or Sheriff Cole before extending a dime.',
   },
   {
     day: 5,
     headline: 'Strong Autumn Cattle Prices',
-    body: 'Buyers from Carson City are paying fair silver on the hoof. Homestead ranches with sturdy corrals look steady.',
+    body: 'Carson City buyers are paying fair silver. Steady homestead ranches anchor the valley.',
   },
 ];
 
@@ -316,6 +276,7 @@ function createInitialResidents(): ResidentProfile[] {
       name: 'Clara Boone',
       role: 'Dry Goods & Mill Owner',
       homeLabel: 'Boone Dry Goods',
+      kind: 'lady',
       townX: 88,
       townY: 162,
       bankSpotX: 256,
@@ -325,31 +286,35 @@ function createInitialResidents(): ResidentProfile[] {
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Morning, banker. Silver Creek has seen two fast-talking money men come and go. Let us see if you actually stick around.',
+      introQuote: 'You look dusty off the stage, stranger. Heard the old bank shack has a new tenant with empty pockets.',
       chatLines: [
-        'People buy flour, nails, and coffee whether gold shines or not. Slow and steady keeps the roof patched.',
-        'Truth is, I keep a small wholesale note open in Carson City for spring flour — nothing I cannot meet by harvest.',
-        'If freight wagons ever get rained out before the shed goes up, folks will feel it all down Main Street.',
+        'People buy flour, nails, and coffee whether gold shines or not. Honest work buys trust faster than fancy boots.',
+        'I keep a modest wholesale flour note open in Carson City — never missed a single payment.',
+        'If rain ruins the incoming grain before a shed goes up, all of Main Street feels it.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'You have shown up and listened like a real neighbor. I will bring the shop drawer down to your vault.',
-      inviteTooSoonQuote: 'Let us get to know each other a bit first. A shopkeeper does not hand her till to a stranger on day one.',
+      inviteReadyQuote: 'You put your back into honest work and never spun tall tales. I will trust you with my shop drawer.',
+      inviteTooSoonQuote: 'Easy now. Help out around town and let us see who you really are before I move my till.',
       standing: 'Respected pillar · Pays suppliers promptly',
-      income: { known: false, label: '$105–$130 / week (staples)', hint: 'Learn through conversation' },
-      assets: { known: true, label: 'Timber shop, stock & freight wagon (~$620)', hint: '' },
-      debts: { known: false, label: '$90 wholesale flour note (current)', hint: 'Ask Clara or Evie Hart' },
-      secretNote: 'Clara keeps six months of roof repairs saved privately; rarely late on a bill.',
-      rapport: 28,
+      income: { known: false, label: '$105-$130 / week (staples)', hint: 'Learn through chatting' },
+      assets: { known: true, label: 'Timber shop, stock & wagon (~$620)', hint: '' },
+      debts: { known: false, label: '$90 wholesale flour note (current)', hint: 'Ask Clara or Evie' },
+      rapport: 22,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 65,
       met: false,
       chattedToday: false,
+      helpedToday: false,
+      oddJob: {
+        label: 'Unload flour crates (+$25)',
+        pay: 25,
+        reply: 'Good strong hands for a city clerk! Here is $25 honest wage — stop back anytime.',
+      },
       visitingBank: false,
       visitReason: 'none',
       loanReadyToVisit: false,
-      loanVisited: false,
       journal: [],
       loanOffer: {
         id: 'clara-shed',
@@ -361,23 +326,23 @@ function createInitialResidents(): ResidentProfile[] {
         collateral: 'Freight wagon & mill stock',
         collateralValue: 180,
         outcomeType: 'solid',
-        outcomeNoteRepay: 'Rain held off and winter grain sold briskly — Clara paid back in full with warm thanks.',
+        outcomeNoteRepay: 'Winter grain sold briskly — Clara paid back in full with warm thanks.',
         outcomeNoteTrouble: 'Unexpected freight delay slowed settlement slightly.',
       },
       loanDeclined: false,
       communityProject: {
         title: 'Town Grain Awning',
         cost: 120,
-        desc: 'Shared dry-goods awning helps every freight wagon unload smoothly across Main Street.',
+        desc: 'Shared awning keeps freight dry across Main Street.',
         funded: false,
       },
-      mood: 'neutral',
     },
     {
       id: 'gus',
       name: 'Gus Miller',
       role: 'Red Gorge Prospector',
       homeLabel: 'Gorge Assay',
+      kind: 'prospector',
       townX: 198,
       townY: 162,
       bankSpotX: 320,
@@ -387,31 +352,35 @@ function createInitialResidents(): ResidentProfile[] {
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Name is Gus! Folks say I talk loud, sure, but I know every gravel bar from here to Red Gorge.',
+      introQuote: 'Name is Gus! Another fella starting broke? Pull up a barrel — half Silver Creek began with sore boots and grit.',
       chatLines: [
-        'One week you pan a fistful of bright flake, next week your boots fill with freezing mud. Keeps a man humble.',
-        'Got my eye on a granite shelf north of the bend — one clean charge of powder could set me up till winter.',
-        'Old Clara keeps teasing me about my store tab, bless her heart. I always mean to clear it once the creek drops.',
+        'One week you pan bright flake, next week freezing mud. Keeps a man humble.',
+        'Got my eye on a granite shelf north of the bend — one clean blast could set me up till winter.',
+        'Clara keeps teasing me about my store tab. I always mean to square it once the creek drops.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'All right, friend — beats stuffing gold dust beneath a hollow pine stump!',
-      inviteTooSoonQuote: 'My dust stays tied to my belt till I know you will not freeze me out after a dry week.',
+      inviteReadyQuote: 'All right, partner — beats stuffing gold dust beneath a hollow pine stump!',
+      inviteTooSoonQuote: 'My dust stays tied to my belt till I know you will not freeze me out on a dry week.',
       standing: 'Liked dreamer · Uneven paydays',
-      income: { known: false, label: 'Wild swings ($10–$160 / week)', hint: 'Chat with Gus at the creek or assay' },
-      assets: { known: true, label: 'Creek claim lease, mule & ore cart (~$180)', hint: '' },
-      debts: { known: false, label: '$140 unpaid tab at Boone Dry Goods', hint: 'Ask Sheriff Cole or Clara' },
-      secretNote: 'Sheriff Cole notes Gus already owes Clara $140 for powder & beans from last month.',
-      rapport: 22,
+      income: { known: false, label: 'Wild swings ($10-$160 / week)', hint: 'Chat with Gus' },
+      assets: { known: true, label: 'Creek claim, mule & cart (~$180)', hint: '' },
+      debts: { known: false, label: '$140 unpaid tab at Boone Dry Goods', hint: 'Ask Sheriff Cole' },
+      rapport: 24,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 35,
       met: false,
       chattedToday: false,
+      helpedToday: false,
+      oddJob: {
+        label: 'Sort ore sample sacks (+$20)',
+        pay: 20,
+        reply: 'Obliged! Here is $20 silver — my back thanks you kindly.',
+      },
       visitingBank: false,
       visitReason: 'none',
       loanReadyToVisit: false,
-      loanVisited: false,
       journal: [],
       loanOffer: {
         id: 'gus-powder',
@@ -423,51 +392,55 @@ function createInitialResidents(): ResidentProfile[] {
         collateral: 'Mule & ore cart lien',
         collateralValue: 95,
         outcomeType: 'tight',
-        outcomeNoteRepay: 'Gus hit a modest pocket of flake gold and repaid the bank ahead of Clara’s note.',
-        outcomeNoteTrouble: 'The granite shelf ran barren. Gus could not cover cash interest — secured lien recovers part.',
+        outcomeNoteRepay: 'Gus hit a modest pocket of flake gold and repaid the bank ahead of schedule.',
+        outcomeNoteTrouble: 'The shelf ran barren. Secured lien recovers part of the loss.',
       },
       loanDeclined: false,
-      mood: 'excited',
     },
     {
       id: 'martha',
       name: 'Martha Caldwell',
       role: 'Homestead Rancher',
       homeLabel: 'Caldwell Barn',
+      kind: 'rancher',
       townX: 126,
       townY: 232,
       bankSpotX: 384,
       bankSpotY: 196,
       locationZone: 'town',
-      activityLabel: 'Checking morning chores',
+      activityLabel: 'Morning barn chores',
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Do not mistake quiet for idle. If you walked down from Main Street to shake hands, I am listening.',
+      introQuote: 'Do not mistake quiet for idle. If you walked down here looking for honest work, I have fence posts to set.',
       chatLines: [
-        'Eighteen head of cattle keep a woman busy before sunrise. Fence holds, herd holds — simple rule.',
-        'Land is paid free and clear since my father staked the meadow. I do not owe a merchant in the valley.',
-        'Carson buyers come every autumn. Good split-rail pasture means I can double my herd next spring.',
+        'Eighteen head of cattle keep a woman busy before sunrise. Fence holds, herd holds.',
+        'Land is paid free and clear since my father staked it. I do not owe a merchant in the valley.',
+        'Sturdy corral rails mean I can double the herd before Carson buyers arrive.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'Fair dealing earns loyalty. I will bring my ranch receipts to Silver Creek Bank.',
-      inviteTooSoonQuote: 'Keep tending town steady. I move my silver only after watching how a banker treats neighbors.',
+      inviteReadyQuote: 'Fair dealing earns loyalty. I will bring my ranch receipts to your vault.',
+      inviteTooSoonQuote: 'Keep working steady. I move my silver after watching how you treat neighbors.',
       standing: 'Quiet & dependable · Long family roots',
-      income: { known: false, label: '$140–$170 / week (seasonal beef/hay)', hint: 'Chat with Martha near the barn' },
-      assets: { known: false, label: '40 fenced acres, barn & 18 cattle (~$950)', hint: 'Ask Martha about her spread' },
+      income: { known: false, label: '$140-$170 / week (beef/hay)', hint: 'Chat with Martha' },
+      assets: { known: false, label: '40 fenced acres, barn & 18 cattle (~$950)', hint: 'Ask Martha' },
       debts: { known: true, label: '$0 — owns land outright', hint: '' },
-      secretNote: 'Owns her spread free and clear with zero county liens.',
-      rapport: 24,
+      rapport: 20,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 85,
       met: false,
       chattedToday: false,
+      helpedToday: false,
+      oddJob: {
+        label: 'Mend corral fence (+$30)',
+        pay: 30,
+        reply: 'Clean nail work. Here is $30 straight from the ranch jar.',
+      },
       visitingBank: false,
       visitReason: 'none',
       loanReadyToVisit: false,
-      loanVisited: false,
       journal: [],
       loanOffer: {
         id: 'martha-corral',
@@ -480,16 +453,16 @@ function createInitialResidents(): ResidentProfile[] {
         collateralValue: 220,
         outcomeType: 'solid',
         outcomeNoteRepay: 'Sturdy rails kept the herd safe and Martha settled promptly after market day.',
-        outcomeNoteTrouble: 'Autumn buyers lagged by a day before paying out.',
+        outcomeNoteTrouble: 'Autumn buyers lagged by a day.',
       },
       loanDeclined: false,
-      mood: 'guarded',
     },
     {
       id: 'evie',
       name: 'Evie Hart',
       role: 'Gazette Editor & Postmaster',
       homeLabel: 'Creek Gazette',
+      kind: 'lady',
       townX: 446,
       townY: 162,
       bankSpotX: 288,
@@ -499,41 +472,40 @@ function createInitialResidents(): ResidentProfile[] {
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Every letter, deed, and whisper crosses my printing desk. Ask kindly and I share what belongs on the public record.',
+      introQuote: 'Hold on — I recognize that handwriting! A brief wire came in from New York mentioning First Mercantile Trust.',
       chatLines: [
-        'People trust a banker who reads more than coin totals. Drop by whenever you want to hear what is stirring.',
-        'My subscription ledger is small, maybe steady — half the county relies on the Tuesday paper.',
-        'Keep your eyes sharp when newcomers talk railroad stakes. Good ink beats loud promises.',
+        'People trust a banker who tells the truth even when it stings. Drop by whenever you want town news.',
+        'My subscription ledger is small but steady — half the valley reads the Tuesday paper.',
+        'Careful with Silas Vance. That smile smells straight like eastern syndicates.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'A small town paper needs a safe iron box for subscription silver. Count me in.',
-      inviteTooSoonQuote: 'Win me over with straight dealings first, and I will gladly bank the press receipts.',
+      inviteReadyQuote: 'I believe you about Hargrove. A small-town paper needs an honest vault for subscription silver.',
+      inviteTooSoonQuote: 'Level with me about New York first, and let us earn each other’s trust.',
       standing: 'Well-connected · Sharp memory',
-      income: { known: true, label: '$75 / week (press & post office)', hint: '' },
-      assets: { known: true, label: 'Cast-iron press & leased office (~$310)', hint: '' },
-      debts: { known: true, label: '$40 paper-stock balance (current)', hint: '' },
-      secretNote: 'Evie keeps clippings on Virginia City drafts and local merchant notes.',
-      rapport: 32,
+      income: { known: true, label: '$75 / week (press & post)', hint: '' },
+      assets: { known: true, label: 'Cast-iron press & office (~$310)', hint: '' },
+      debts: { known: true, label: '$40 paper-stock note', hint: '' },
+      rapport: 28,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 45,
       met: false,
       chattedToday: false,
+      helpedToday: false,
       visitingBank: false,
       visitReason: 'none',
       loanReadyToVisit: false,
-      loanVisited: false,
       journal: [],
       loanOffer: null,
       loanDeclined: false,
-      mood: 'warm',
     },
     {
       id: 'cole',
       name: 'Sheriff Cole',
       role: 'Town Marshal',
       homeLabel: 'Sheriff Office',
+      kind: 'sheriff',
       townX: 552,
       townY: 162,
       bankSpotX: 416,
@@ -543,75 +515,73 @@ function createInitialResidents(): ResidentProfile[] {
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Keep your doors bolted at dusk and your ledger honest. I watch strangers drifting off the eastern stage.',
+      introQuote: 'Saw a telegraph bill about a robbed Manhattan branch. Give me one reason to keep you off the evening stage.',
       chatLines: [
         'Fair lending keeps half my fights off Main Street. Bad debt turns neighbors sour fast.',
-        'If anyone asks you for big sums on stamped maps alone, make sure the county book actually lists a deed.',
-        'Stop by before dark if you ever need a watchman walking past your bank door.',
+        'Keep county deeds in sight before you hand out cash on stamped maps alone.',
+        'Watch Silas Vance. Funny how he stopped asking questions once I mentioned New York warrants.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'Town tax stipend can sit in your iron vault if you keep honest reserves.',
-      inviteTooSoonQuote: 'Show me your vault stays steady when rumors fly, then we will talk county funds.',
+      inviteReadyQuote: 'Town tax stipend can sit in your vault once you keep honest books.',
+      inviteTooSoonQuote: 'Earn Main Street’s trust first, clerk. Then we talk county money.',
       standing: 'Stern & fair · County authority',
-      income: { known: true, label: '$80 / week (county marshal stipend)', hint: '' },
-      assets: { known: true, label: 'Horse, saddle & modest cottage (~$280)', hint: '' },
+      income: { known: true, label: '$80 / week (marshal stipend)', hint: '' },
+      assets: { known: true, label: 'Horse, saddle & cottage (~$280)', hint: '' },
       debts: { known: true, label: '$0', hint: '' },
-      secretNote: 'Tracks unpaid store tabs and county deeds.',
-      rapport: 30,
+      rapport: 22,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 50,
       met: false,
       chattedToday: false,
+      helpedToday: false,
       visitingBank: false,
       visitReason: 'none',
       loanReadyToVisit: false,
-      loanVisited: false,
       journal: [],
       loanOffer: null,
       loanDeclined: false,
-      mood: 'neutral',
     },
     {
       id: 'silas',
       name: 'Silas Vance',
-      role: 'Railroad Land Speculator',
+      role: 'Eastern Rail Agent',
       homeLabel: 'Main Street Boardwalk',
+      kind: 'banker',
       townX: 492,
       townY: 204,
       bankSpotX: 352,
       bankSpotY: 196,
       locationZone: 'town',
-      activityLabel: 'Stepping off the stage road',
+      activityLabel: 'Off the stage road',
       facingBack: false,
       walkPhase: 0,
       isMoving: false,
-      introQuote: 'Ah, a fellow man of vision! Silver Creek sits smack on the future spur — fortunes favor bold credit.',
+      introQuote: 'Well now! A face from First Mercantile Trust! Small world, friend — let us keep old New York rumors quiet, eh?',
       chatLines: [
-        'Paperwork slows progress, friend. Between us, eastern syndicates never wait around for county clerks.',
-        'Just a short bridge advance locks prime survey stakes before dusk. Think of the reputation you would build!',
-        'Of course my references are back in Virginia City — telegraph line is forever down over the pass.',
+        'Hargrove always said you were too stiff for big business. Out west, bold credit moves faster.',
+        'Just one short advance locks prime rail stakes. Think how quickly you could clear your name.',
+        'Naturally my references are back in New York — I never carry county paperwork in my coat.',
       ],
       chatCursor: 0,
-      inviteReadyQuote: 'Gladly! I move large drafts through town now and then.',
-      inviteTooSoonQuote: 'Think bigger, banker. Reach back out when you are ready to move serious sums.',
-      standing: 'Flashy newcomer · Unverified references',
-      income: { known: false, label: 'Irregular broker commissions (unverified)', hint: 'Ask Evie or Sheriff Cole' },
-      assets: { known: false, label: 'No deed recorded in Silver Creek county book', hint: 'Check with Sheriff Cole' },
-      debts: { known: false, label: '$420 unpaid drafts in Virginia City', hint: 'Ask Evie at the Gazette' },
-      secretNote: 'County records show NO land deed under Silas Vance and unpaid drafts back east.',
-      rapport: 22,
+      inviteReadyQuote: 'Gladly — I move large drafts now and then.',
+      inviteTooSoonQuote: 'Let me know once you actually have coin in that iron box.',
+      standing: 'Flashy newcomer · Ties to Hargrove’s circle',
+      income: { known: false, label: 'Unverified broker commissions', hint: 'Ask Evie or Sheriff Cole' },
+      assets: { known: false, label: 'No deed recorded in township book', hint: 'Check with Sheriff Cole' },
+      debts: { known: false, label: '$420 unpaid drafts (linked to Hargrove)', hint: 'Ask Evie at Gazette' },
+      rapport: 20,
       stage: 'stranger',
       isClient: false,
       accountBalance: 0,
       depositWeekly: 20,
       met: false,
       chattedToday: false,
+      helpedToday: false,
       visitingBank: false,
       visitReason: 'none',
-      loanReadyToVisit: true, // Silas eagerly drops by the bank to pitch his bond!
-      loanVisited: false,
+      loanReadyToVisit: true,
       journal: [],
       loanOffer: {
         id: 'silas-bond',
@@ -624,18 +594,17 @@ function createInitialResidents(): ResidentProfile[] {
         collateralValue: 40,
         outcomeType: 'risky',
         outcomeNoteRepay: 'By rare luck, a real buyer bought his option.',
-        outcomeNoteTrouble: 'The survey stakes had no county deed. Silas caught the morning stage east, leaving an unpaid note.',
+        outcomeNoteTrouble: 'The survey stakes had no county deed. Silas caught the stage east — tied straight back to Hargrove!',
       },
       loanDeclined: false,
-      mood: 'excited',
     },
   ];
 }
 
 export interface GameSnapshot {
-  version: 2;
+  version: 3;
+  phase: StoryPhase;
   zone: WorldZone;
-  phase: GamePhase;
   day: number;
   clockSec: number;
   playerX: number;
@@ -647,6 +616,12 @@ export interface GameSnapshot {
   securityLevel: number;
   townTrust: number;
   townProsperity: number;
+  chartered: boolean;
+  toldTruthToEvie: boolean;
+  toldTruthToCole: boolean;
+  robberyBeatIdx: number;
+  nyDepositsTaken: number;
+  nyServed: number;
   residents: ResidentProfile[];
   activeLoans: ActiveLoan[];
   eveningLog: EveningLogEntry[];
@@ -654,17 +629,31 @@ export interface GameSnapshot {
 }
 
 /**
- * Pure TypeScript simulation for Silver Creek (32-bit synthesized vertical slice).
- * Features hour-by-hour town routines, conversation-first interactions (assets/debts
- * stay hidden until a resident actually visits the Bank for a loan inquiry!),
- * auto-pausing day timer, and deterministic outcomes.
+ * Pure TypeScript 16-bit story-driven Silver Creek simulation:
+ * Act I: Playable New York corporate rush (First Mercantile Trust)
+ * Act II: Closing-bell robbery inside job — framed & fired by Mr. Hargrove
+ * Act III: Westbound with $35 to Silver Creek — routines, odd jobs, truth,
+ *          conversation-first profiles, chartering your own bank, and bank-only loan papers!
  */
 export class SilverCreekGame {
-  zone: WorldZone = 'town'; // Start right on Main Street so player immediately sees live town routines!
-  phase: GamePhase = 'playing';
+  phase: StoryPhase = 'ny-rush';
+  zone: WorldZone = 'town';
   day = 1;
   clockSec = 0;
 
+  // Act I (New York corporate rush)
+  nyTimer = 0;
+  nyServed = 0;
+  nyDepositsTaken = 0;
+  nyDrawers: [number, number] = [3, 3];
+  nyPatrons: NyPatron[] = [];
+  private nySpawnTimer = 0.6;
+  private nyNextId = 1;
+
+  // Act II (Inside-job robbery scene)
+  robberyBeatIdx = 0;
+
+  // Act III (Silver Creek walkable world)
   playerX = 320;
   playerY = 200;
   playerFacingBack = false;
@@ -672,13 +661,16 @@ export class SilverCreekGame {
   playerMoving = false;
   walkTarget: { x: number; y: number } | null = null;
 
-  vaultCash = STARTING_CAPITAL;
+  vaultCash = WESTERN_START_CASH;
   deposits = 0;
   lentOut = 0;
   targetReservePct = 40;
   securityLevel = 0;
-  townTrust = 52;
-  townProsperity = 10;
+  townTrust = 38;
+  townProsperity = 6;
+  chartered = false;
+  toldTruthToEvie = false;
+  toldTruthToCole = false;
 
   residents: ResidentProfile[] = createInitialResidents();
   activeLoans: ActiveLoan[] = [];
@@ -686,8 +678,10 @@ export class SilverCreekGame {
   private nextLoanId = 1;
 
   uiPaused = false;
-  toastText = 'Good morning! Walk Main Street and chat with neighbors as they go about their day.';
-  toastTimer = 6.5;
+  toastText = 'New York, 1855 — Serve Manhattan depositors before closing bell!';
+  toastTimer = 6.0;
+
+  onSfx: ((kind: 'coin' | 'vault' | 'bell' | 'closing' | 'grumble' | 'click') => void) | null = null;
 
   getCurrentRumor(): DayRumor {
     const idx = Math.min(DAILY_RUMORS.length - 1, Math.max(0, this.day - 1));
@@ -695,7 +689,9 @@ export class SilverCreekGame {
   }
 
   getClockLabel(): string {
-    const progress = Math.max(0, Math.min(1, this.clockSec / DAY_LENGTH_SEC));
+    const len = this.phase === 'ny-rush' ? NY_SHIFT_SEC : DAY_LENGTH_SEC;
+    const sec = this.phase === 'ny-rush' ? this.nyTimer : this.clockSec;
+    const progress = Math.max(0, Math.min(1, sec / len));
     const totalMins = Math.floor(progress * (END_HOUR - START_HOUR) * 60);
     const roundedMins = Math.floor(totalMins / 5) * 5;
     const hour24 = START_HOUR + Math.floor(roundedMins / 60);
@@ -706,6 +702,7 @@ export class SilverCreekGame {
   }
 
   getDayProgress(): number {
+    if (this.phase === 'ny-rush') return Math.min(1, this.nyTimer / NY_SHIFT_SEC);
     return Math.max(0, Math.min(1, this.clockSec / DAY_LENGTH_SEC));
   }
 
@@ -722,6 +719,22 @@ export class SilverCreekGame {
     return Math.min(100, Math.round((this.vaultCash / this.deposits) * 100));
   }
 
+  canCharterBank(): boolean {
+    return !this.chartered && this.vaultCash >= CHARTER_CASH_GOAL && this.getClientsCount() >= CHARTER_CLIENT_GOAL;
+  }
+
+  charterBank(): { ok: boolean; note: string } {
+    if (!this.canCharterBank()) {
+      return { ok: false, note: `Need $${CHARTER_CASH_GOAL} cash & ${CHARTER_CLIENT_GOAL} clients.` };
+    }
+    this.chartered = true;
+    this.townTrust = Math.min(100, this.townTrust + 15);
+    this.townProsperity += 14;
+    this.setToast('Silver Creek Bank is officially chartered! You built this from nothing.', 6);
+    this.onSfx?.('closing');
+    return { ok: true, note: 'Charter sealed! Silver Creek Bank is officially yours.' };
+  }
+
   getResident(id: string): ResidentProfile | null {
     return this.residents.find((r) => r.id === id) ?? null;
   }
@@ -731,28 +744,109 @@ export class SilverCreekGame {
     this.toastTimer = seconds;
   }
 
-  reset(): void {
+  resetFullStory(): void {
+    this.phase = 'ny-rush';
     this.zone = 'town';
-    this.phase = 'playing';
     this.day = 1;
     this.clockSec = 0;
+    this.nyTimer = 0;
+    this.nyServed = 0;
+    this.nyDepositsTaken = 0;
+    this.nyDrawers = [3, 3];
+    this.nyPatrons = [];
+    this.nySpawnTimer = 0.5;
+    this.robberyBeatIdx = 0;
     this.playerX = 320;
     this.playerY = 200;
     this.playerFacingBack = false;
     this.walkTarget = null;
-    this.vaultCash = STARTING_CAPITAL;
+    this.vaultCash = WESTERN_START_CASH;
     this.deposits = 0;
     this.lentOut = 0;
     this.targetReservePct = 40;
     this.securityLevel = 0;
-    this.townTrust = 52;
-    this.townProsperity = 10;
+    this.townTrust = 38;
+    this.townProsperity = 6;
+    this.chartered = false;
+    this.toldTruthToEvie = false;
+    this.toldTruthToCole = false;
     this.residents = createInitialResidents();
     this.activeLoans = [];
     this.eveningLog = [];
     this.nextLoanId = 1;
     this.uiPaused = false;
-    this.setToast('Good morning! Walk Main Street and chat with neighbors going about their day.', 6);
+    this.setToast('New York, 1855 — Click patrons or W1/W2 to take deposits. R refills drawers.', 6);
+  }
+
+  triggerRobberyNow(): void {
+    this.phase = 'ny-robbery';
+    this.robberyBeatIdx = 0;
+    this.nyPatrons = [];
+    this.onSfx?.('closing');
+  }
+
+  advanceRobberyBeat(): void {
+    if (this.phase !== 'ny-robbery') return;
+    this.robberyBeatIdx += 1;
+    if (this.robberyBeatIdx >= ROBBERY_BEATS.length) {
+      this.phase = 'westbound';
+      this.onSfx?.('bell');
+    } else {
+      this.onSfx?.('click');
+    }
+  }
+
+  arriveInSilverCreek(): void {
+    this.phase = 'playing';
+    this.zone = 'town';
+    this.day = 1;
+    this.clockSec = 0;
+    this.vaultCash = WESTERN_START_CASH;
+    this.playerX = 320;
+    this.playerY = 200;
+    this.walkTarget = null;
+    this.setToast('Silver Creek — Only $35 in your pocket. Meet neighbors & find honest work!', 6.5);
+    this.onSfx?.('bell');
+  }
+
+  /** Click/tap action during Act I New York rush. */
+  handleNyClick(wx: number, wy: number): boolean {
+    if (this.phase !== 'ny-rush') return false;
+    // Click vault cage top-right
+    if (wx >= 470 && wx <= 566 && wy >= 82 && wy <= 162) {
+      return this.refillNyDrawers();
+    }
+    // Click either teller window or patron standing there
+    const winIdx: 0 | 1 | null = Math.abs(wx - 216) <= 68 && wy >= 116 && wy <= 310 ? 0 : Math.abs(wx - 360) <= 68 && wy >= 116 && wy <= 310 ? 1 : null;
+    if (winIdx === null) return false;
+    return this.serveNyWindow(winIdx);
+  }
+
+  serveNyWindow(winIdx: 0 | 1): boolean {
+    if (this.phase !== 'ny-rush') return false;
+    if (this.nyDrawers[winIdx]! <= 0) {
+      this.onSfx?.('grumble');
+      this.setToast(`Window ${winIdx + 1} slips empty — click Vault or press R!`, 2.5);
+      return false;
+    }
+    const line = this.nyPatrons.filter((p) => p.windowIdx === winIdx && !p.leaving).sort((a, b) => a.y - b.y);
+    const front = line[0];
+    if (!front) return false;
+    this.nyDrawers[winIdx]! -= 1;
+    this.nyServed += 1;
+    this.nyDepositsTaken += front.amount;
+    front.leaving = true;
+    front.targetY = 330;
+    this.onSfx?.('coin');
+    return true;
+  }
+
+  refillNyDrawers(): boolean {
+    if (this.phase !== 'ny-rush') return false;
+    this.nyDrawers = [3, 3];
+    this.onSfx?.('vault');
+    this.setToast('Deposit slips & coin restocked at W1 & W2!', 2);
+    return true;
   }
 
   enterZone(next: WorldZone): void {
@@ -762,32 +856,38 @@ export class SilverCreekGame {
       this.playerX = 320;
       this.playerY = 158;
       this.playerFacingBack = false;
-      this.setToast('Main Street — tap any resident to chat as they follow their daily routine.');
+      this.setToast('Main Street — tap any neighbor to talk, earn wages, or build trust.');
     } else {
       this.playerX = 320;
       this.playerY = 274;
       this.playerFacingBack = true;
       const visitors = this.getBankVisitors();
-      if (visitors.length > 0) {
-        this.setToast(`${visitors[0]!.name} is waiting at the counter!`);
-      } else {
-        this.setToast('Silver Creek Bank — check the Ledger, Vault, or step out to Main Street.');
-      }
+      if (visitors.length > 0) this.setToast(`${visitors[0]!.name} is waiting inside!`);
+      else this.setToast(this.chartered ? 'Silver Creek Bank — check your Ledger or Vault.' : 'Old Bank Shack — earn trust & $250 to charter it!');
     }
   }
 
-  /** Computes conversational choices — financial loan sheet ONLY appears if they came to the bank! */
   getConversationChoices(r: ResidentProfile): ConversationChoice[] {
     const choices: ConversationChoice[] = [
       { id: 'talk', label: r.met ? 'Keep chatting' : 'Introduce yourself', kind: 'talk' },
     ];
 
+    if (r.id === 'evie' && !this.toldTruthToEvie && r.met) {
+      choices.push({ id: 'truth-ny', label: 'Tell the truth about New York', kind: 'truth' });
+    }
+    if (r.id === 'cole' && !this.toldTruthToCole && r.met) {
+      choices.push({ id: 'truth-ny', label: 'Explain Hargrove’s frame-up', kind: 'truth' });
+    }
+
     if (r.id === 'evie') {
       choices.push({ id: 'gossip-silas', label: 'Ask about Silas Vance', kind: 'gossip' });
-      choices.push({ id: 'gossip-clara', label: 'Ask about town news', kind: 'gossip' });
     } else if (r.id === 'cole') {
       choices.push({ id: 'gossip-gus', label: 'Ask about Gus Miller', kind: 'gossip' });
       choices.push({ id: 'gossip-deeds', label: 'Check county deed book', kind: 'gossip' });
+    }
+
+    if (r.oddJob && !r.helpedToday && r.met) {
+      choices.push({ id: 'work', label: r.oddJob.label, kind: 'work' });
     }
 
     if (!r.isClient && r.met) {
@@ -797,37 +897,76 @@ export class SilverCreekGame {
     if (r.communityProject && !r.communityProject.funded && r.met) {
       choices.push({
         id: 'project',
-        label: `Help build ${r.communityProject.title} ($${r.communityProject.cost})`,
+        label: `Back ${r.communityProject.title} ($${r.communityProject.cost})`,
         kind: 'project',
         disabled: this.vaultCash < r.communityProject.cost,
       });
     }
 
-    // ONLY show the formal loan financial sheet when they are actually visiting the bank for a loan!
     if (r.loanOffer && !r.loanDeclined && r.locationZone === 'bank' && r.visitReason === 'loan') {
-      choices.push({ id: 'loan', label: 'Sit down — review loan papers', kind: 'loan' });
+      choices.push({ id: 'loan', label: 'Review loan papers', kind: 'loan' });
     }
 
     return choices;
   }
 
-  talkWith(residentId: string, choiceId: string): { reply: string; mood: PortraitMood; openLoanSheet?: boolean } {
+  talkWith(residentId: string, choiceId: string): { reply: string; openLoanSheet?: boolean } {
     const r = this.getResident(residentId);
-    if (!r) return { reply: '', mood: 'neutral' };
+    if (!r) return { reply: '' };
 
     if (!r.met) {
       r.met = true;
+      r.rapport = Math.min(100, r.rapport + 12);
+      if (r.stage === 'stranger' && r.rapport >= 36) r.stage = 'acquaintance';
+      r.journal.push(`Day ${this.day}: Met ${r.name}.`);
+      return { reply: r.introQuote };
+    }
+
+    if (choiceId === 'truth-ny') {
+      if (r.id === 'evie') {
+        this.toldTruthToEvie = true;
+        r.rapport = Math.min(100, r.rapport + 28);
+        r.stage = r.isClient ? 'client' : 'acquaintance';
+        this.townTrust = Math.min(100, this.townTrust + 8);
+        r.journal.push('Day ' + this.day + ': Believed your story about Hargrove.');
+        const silas = this.getResident('silas');
+        if (silas) {
+          silas.debts.known = true;
+          silas.journal.push('Evie confirms Silas worked with Hargrove’s Manhattan syndicate!');
+        }
+        return {
+          reply:
+            'Thank you for looking me in the eye. Hargrove pulled the same trick in Albany three years back — and watch Silas Vance, I saw his name on one of Hargrove’s drafts!',
+        };
+      }
+      if (r.id === 'cole') {
+        this.toldTruthToCole = true;
+        r.rapport = Math.min(100, r.rapport + 26);
+        r.stage = r.isClient ? 'client' : 'acquaintance';
+        this.townTrust = Math.min(100, this.townTrust + 6);
+        r.journal.push('Day ' + this.day + ': Noted you had no warrant issued.');
+        return {
+          reply:
+            'I checked the wire twice — no actual warrant carries your name, only Hargrove’s accusation. Keep your nose clean here and Silver Creek will give you a fair shake.',
+        };
+      }
+    }
+
+    if (choiceId === 'work' && r.oddJob && !r.helpedToday) {
+      r.helpedToday = true;
+      this.vaultCash += r.oddJob.pay;
       r.rapport = Math.min(100, r.rapport + 14);
       if (r.stage === 'stranger' && r.rapport >= 36) r.stage = 'acquaintance';
-      r.journal.push(`Day ${this.day}: Met ${r.name} (${r.activityLabel.toLowerCase()}).`);
-      r.mood = 'warm';
-      return { reply: r.introQuote, mood: 'warm' };
+      this.townTrust = Math.min(100, this.townTrust + 2);
+      r.journal.push(`Day ${this.day}: Earned $${r.oddJob.pay} helping out.`);
+      this.onSfx?.('coin');
+      return { reply: r.oddJob.reply };
     }
 
     if (choiceId === 'talk') {
       if (!r.chattedToday) {
         r.chattedToday = true;
-        r.rapport = Math.min(100, r.rapport + 16);
+        r.rapport = Math.min(100, r.rapport + 14);
         this.townTrust = Math.min(100, this.townTrust + 1);
       }
       if (r.stage === 'stranger' && r.rapport >= 36) r.stage = 'acquaintance';
@@ -835,62 +974,31 @@ export class SilverCreekGame {
       const line = r.chatLines[r.chatCursor % r.chatLines.length]!;
       r.chatCursor += 1;
 
-      // Unlock background facts organically through conversation (saved quietly until a loan visit!)
-      if (r.chatCursor === 1 && !r.income.known) {
-        r.income.known = true;
-        r.journal.push(`Day ${this.day}: Learned about ${r.name}’s livelihood.`);
-      } else if (r.chatCursor === 2 && !r.assets.known) {
-        r.assets.known = true;
-        r.journal.push(`Day ${this.day}: Learned what property ${r.name} keeps.`);
-      } else if (r.chatCursor === 3 && !r.debts.known) {
-        r.debts.known = true;
-        r.journal.push(`Day ${this.day}: Heard about ${r.name}’s existing notes.`);
-      }
+      if (r.chatCursor === 1 && !r.income.known) r.income.known = true;
+      else if (r.chatCursor === 2 && !r.assets.known) r.assets.known = true;
+      else if (r.chatCursor === 3 && !r.debts.known) r.debts.known = true;
 
-      // If rapport is earned, schedule them to walk into the Bank for a loan inquiry!
-      if (r.loanOffer && !r.loanDeclined && !r.loanReadyToVisit && r.rapport >= 42) {
+      if (r.loanOffer && !r.loanDeclined && !r.loanReadyToVisit && r.rapport >= 44) {
         r.loanReadyToVisit = true;
         r.visitingBank = true;
         r.visitReason = 'loan';
         r.locationZone = 'bank';
-        r.activityLabel = 'Waiting inside the Bank';
-        r.journal.push(`Day ${this.day}: Heading to the Bank to ask about "${r.loanOffer.title}".`);
-        this.setToast(`${r.name} headed into Silver Creek Bank to discuss a loan!`, 5.5);
-        r.mood = 'excited';
-        return {
-          reply: `${line} Actually — mind if I step over to your bank desk when you have a quiet minute? I have a project I would like to put before you.`,
-          mood: 'excited',
-        };
+        r.activityLabel = 'Waiting inside Bank';
+        r.journal.push(`Day ${this.day}: Headed into Bank for "${r.loanOffer.title}".`);
+        this.setToast(`${r.name} stepped into the Bank to discuss a loan!`, 5.5);
+        return { reply: `${line} Mind if I step into your bank shack shortly? I would like to put a proposal before you.` };
       }
-
-      r.mood = r.id === 'silas' ? 'excited' : 'warm';
-      return { reply: line, mood: r.mood };
+      return { reply: line };
     }
 
     if (choiceId === 'gossip-silas') {
       const silas = this.getResident('silas');
       if (silas) {
         silas.debts.known = true;
-        silas.journal.push('Evie’s clipping: unpaid drafts back in Virginia City.');
+        silas.journal.push('Evie: $420 unpaid drafts tied to Hargrove’s circle.');
       }
-      r.mood = 'guarded';
       return {
-        reply: 'Keep this under your hat, banker, but the Virginia City exchange sent me a query last Tuesday. Silas Vance left two unpaid drafts sitting on their desk back east.',
-        mood: 'guarded',
-      };
-    }
-
-    if (choiceId === 'gossip-clara') {
-      const clara = this.getResident('clara');
-      if (clara) {
-        clara.debts.known = true;
-        clara.journal.push('Evie says Clara keeps her flour note spotless.');
-      }
-      const rumor = this.getCurrentRumor();
-      r.mood = 'warm';
-      return {
-        reply: `Folks speak well of Clara Boone — never missed a flour bill. As for tomorrow’s paper: “${rumor.headline}.” ${rumor.body}`,
-        mood: 'warm',
+        reply: 'Virginia City wired back: Silas Vance left $420 in unpaid drafts — and his co-signer was Mr. Hargrove of New York!',
       };
     }
 
@@ -898,72 +1006,53 @@ export class SilverCreekGame {
       const gus = this.getResident('gus');
       if (gus) {
         gus.debts.known = true;
-        gus.journal.push('Sheriff Cole mentioned Gus owes $140 at Boone Dry Goods.');
+        gus.journal.push('Cole: Gus owes $140 at Boone Dry Goods.');
       }
-      r.mood = 'guarded';
-      return {
-        reply: 'Gus is a decent soul, just careless with chalk lines. He still owes Clara Boone $140 for blasting powder and beans from last month.',
-        mood: 'guarded',
-      };
+      return { reply: 'Gus is honest enough, just careless with chalk. He still owes Clara Boone $140 for powder and beans.' };
     }
 
     if (choiceId === 'gossip-deeds') {
       const silas = this.getResident('silas');
       if (silas) {
         silas.assets.known = true;
-        silas.journal.push('Sheriff checked county book: NO deed recorded for Silas Vance.');
+        silas.journal.push('Cole: NO land deed recorded for Silas Vance.');
       }
-      r.mood = 'neutral';
-      return {
-        reply: 'Checked the county book this morning myself. Martha owns her forty acres clean — and Silas Vance does not hold a single acre in this township.',
-        mood: 'neutral',
-      };
+      return { reply: 'County book is plain: Martha holds 40 acres free and clear. Silas Vance owns zero acres in this township.' };
     }
 
     if (choiceId === 'invite') {
-      const res = this.inviteToBank(r.id);
-      r.mood = res.ok ? 'excited' : 'guarded';
-      return { reply: res.note, mood: r.mood };
+      const needed = r.id === 'silas' ? 28 : r.id === 'martha' ? 48 : 38;
+      if (r.rapport < needed) {
+        return { reply: r.inviteTooSoonQuote };
+      }
+      r.isClient = true;
+      r.stage = 'client';
+      const opening = r.depositWeekly;
+      r.accountBalance += opening;
+      this.deposits += opening;
+      this.vaultCash += opening;
+      this.townTrust = Math.min(100, this.townTrust + 4);
+      r.journal.push(`Day ${this.day}: Opened account (+$${opening}).`);
+      this.onSfx?.('coin');
+      return { reply: r.inviteReadyQuote };
     }
 
-    if (choiceId === 'project') {
-      const res = this.fundCommunityProject(r.id);
-      r.mood = res.ok ? 'excited' : 'guarded';
-      return { reply: res.note, mood: r.mood };
+    if (choiceId === 'project' && r.communityProject && !r.communityProject.funded) {
+      if (this.vaultCash < r.communityProject.cost) return { reply: `Need $${r.communityProject.cost} in your vault.` };
+      this.vaultCash -= r.communityProject.cost;
+      r.communityProject.funded = true;
+      this.townProsperity += 18;
+      this.townTrust = Math.min(100, this.townTrust + 10);
+      for (const n of this.residents) n.rapport = Math.min(100, n.rapport + 10);
+      this.onSfx?.('bell');
+      return { reply: 'Bless you! Main Street will remember you investing what little you had in Silver Creek.' };
     }
 
     if (choiceId === 'loan') {
-      r.loanVisited = true;
-      return {
-        reply: 'Appreciate you taking a quiet minute at the desk. Here are my honest papers for you to look over.',
-        mood: 'neutral',
-        openLoanSheet: true,
-      };
+      return { reply: 'Here are my honest papers for you to read over.', openLoanSheet: true };
     }
 
-    return { reply: r.chatLines[0]!, mood: 'neutral' };
-  }
-
-  inviteToBank(residentId: string): { ok: boolean; note: string } {
-    const r = this.getResident(residentId);
-    if (!r) return { ok: false, note: 'Resident not found.' };
-    if (r.isClient) return { ok: false, note: `${r.name} already banks with you.` };
-
-    const needed = r.id === 'silas' ? 28 : r.id === 'martha' ? 46 : 38;
-    if (r.rapport < needed) {
-      r.journal.push(`Day ${this.day}: Asked for business — too soon.`);
-      return { ok: false, note: r.inviteTooSoonQuote };
-    }
-
-    r.isClient = true;
-    r.stage = 'client';
-    const opening = r.depositWeekly;
-    r.accountBalance += opening;
-    this.deposits += opening;
-    this.vaultCash += opening;
-    this.townTrust = Math.min(100, this.townTrust + 3);
-    r.journal.push(`Day ${this.day}: Opened an account with Silver Creek Bank.`);
-    return { ok: true, note: `${r.inviteReadyQuote}` };
+    return { reply: r.chatLines[0]! };
   }
 
   decideLoan(residentId: string, mode: 'approve' | 'secured' | 'decline'): { ok: boolean; note: string } {
@@ -978,11 +1067,11 @@ export class SilverCreekGame {
       r.locationZone = 'town';
       r.rapport = Math.max(0, r.rapport - (offer.outcomeType === 'risky' ? 2 : 8));
       r.journal.push(`Day ${this.day}: Declined "${offer.title}".`);
-      return { ok: true, note: `I understand, banker. A cautious ledger keeps everyone sleeping easy.` };
+      return { ok: true, note: 'Understood. A cautious banker keeps his vault intact.' };
     }
 
     if (this.vaultCash < offer.amount) {
-      return { ok: false, note: `Insufficient Vault Cash (need $${offer.amount}).` };
+      return { ok: false, note: `Short on vault cash (need $${offer.amount}).` };
     }
 
     this.vaultCash -= offer.amount;
@@ -1008,40 +1097,72 @@ export class SilverCreekGame {
     r.visitingBank = false;
     r.visitReason = 'none';
     r.locationZone = 'town';
-    r.journal.push(`Day ${this.day}: Issued ${mode === 'secured' ? 'collateralized ' : ''}$${offer.amount} note for "${offer.title}".`);
+    this.onSfx?.(mode === 'secured' ? 'vault' : 'coin');
+    r.journal.push(`Day ${this.day}: Issued ${mode === 'secured' ? 'secured ' : ''}$${offer.amount} note.`);
     return {
       ok: true,
       note:
         mode === 'secured'
-          ? `Fair enough — putting the ${offer.collateral.toLowerCase()} on record keeps things square.`
-          : `You have my word on it, friend. Thank you for trusting me.`,
+          ? `Putting ${offer.collateral.toLowerCase()} on record keeps everything square.`
+          : 'You have my word on it, friend.',
     };
-  }
-
-  fundCommunityProject(residentId: string): { ok: boolean; note: string } {
-    const r = this.getResident(residentId);
-    if (!r || !r.communityProject || r.communityProject.funded) return { ok: false, note: 'Already backed.' };
-    if (this.vaultCash < r.communityProject.cost) return { ok: false, note: `Short on vault coin — need $${r.communityProject.cost}.` };
-
-    this.vaultCash -= r.communityProject.cost;
-    r.communityProject.funded = true;
-    this.townProsperity += 18;
-    this.townTrust = Math.min(100, this.townTrust + 9);
-    for (const neighbor of this.residents) neighbor.rapport = Math.min(100, neighbor.rapport + 10);
-    r.journal.push(`Day ${this.day}: Backed "${r.communityProject.title}".`);
-    return { ok: true, note: `Bless you! Main Street will remember you putting pine and nails behind this town.` };
-  }
-
-  private getCurrentStop(r: ResidentProfile, progress: number): RoutineStop {
-    const sched = ROUTINE_SCHEDULES[r.id];
-    for (const stop of sched) {
-      if (progress <= stop.until) return stop;
-    }
-    return sched[sched.length - 1]!;
   }
 
   update(dt: number, moveDx: number, moveDy: number): void {
     if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);
+
+    // Act I: Brisk playable New York City corporate rush!
+    if (this.phase === 'ny-rush') {
+      if (this.uiPaused) return;
+      this.nyTimer += dt;
+      this.nySpawnTimer -= dt;
+      if (this.nySpawnTimer <= 0 && this.nyPatrons.filter((p) => !p.leaving).length < 6) {
+        const w: 0 | 1 = this.nyPatrons.filter((p) => p.windowIdx === 0 && !p.leaving).length <=
+          this.nyPatrons.filter((p) => p.windowIdx === 1 && !p.leaving).length
+          ? 0
+          : 1;
+        const lineLen = this.nyPatrons.filter((p) => p.windowIdx === w && !p.leaving).length;
+        const kinds: CharacterArchetype[] = ['prospector', 'rancher', 'lady', 'banker'];
+        this.nyPatrons.push({
+          id: this.nyNextId++,
+          kind: kinds[this.nyNextId % kinds.length]!,
+          windowIdx: w,
+          x: w === 0 ? 216 : 360,
+          y: 320,
+          targetY: 204 + lineLen * 32,
+          amount: 45 + (this.nyNextId % 4) * 15,
+          patience: 10,
+          maxPatience: 10,
+          leaving: false,
+        });
+        this.nySpawnTimer = 2.0;
+      }
+
+      const next: NyPatron[] = [];
+      for (const p of this.nyPatrons) {
+        const dy = p.targetY - p.y;
+        const speed = p.leaving ? 105 : 75;
+        if (Math.abs(dy) <= speed * dt) p.y = p.targetY;
+        else p.y += Math.sign(dy) * speed * dt;
+        if (p.leaving && p.y >= 324) continue;
+        next.push(p);
+      }
+      this.nyPatrons = next;
+
+      // Update queue spacing
+      for (const w of [0, 1] as const) {
+        const line = this.nyPatrons.filter((p) => p.windowIdx === w && !p.leaving);
+        line.forEach((p, idx) => {
+          p.targetY = 204 + idx * 32;
+        });
+      }
+
+      if (this.nyTimer >= NY_SHIFT_SEC) {
+        this.triggerRobberyNow();
+      }
+      return;
+    }
+
     if (this.phase !== 'playing' || this.uiPaused) return;
 
     this.clockSec += dt;
@@ -1052,25 +1173,25 @@ export class SilverCreekGame {
 
     const progress = this.getDayProgress();
 
-    // Silas visits the Bank midday (11:15 AM - 3:00 PM) with his rail bond inquiry!
+    // Silas visits the shack midday to tempt you with a quick bond!
     const silas = this.getResident('silas');
-    if (silas && silas.loanOffer && !silas.loanDeclined && !silas.visitingBank && progress >= 0.28 && progress <= 0.72) {
+    if (silas && silas.loanOffer && !silas.loanDeclined && !silas.visitingBank && progress >= 0.3 && progress <= 0.72) {
       silas.visitingBank = true;
       silas.visitReason = 'loan';
       silas.locationZone = 'bank';
-      silas.activityLabel = 'Waiting inside the Bank';
-      this.setToast('Silas Vance just stepped into Silver Creek Bank to pitch a loan!', 5.5);
+      silas.activityLabel = 'Waiting inside Bank';
+      this.setToast('Silas Vance stepped into your bank shack with a pitch!', 5.5);
     }
 
-    // Update townspeople daily routines smoothly!
+    // Move townsfolk along their daily schedules
     for (const r of this.residents) {
       if (r.locationZone === 'bank' && r.visitingBank) {
         r.isMoving = false;
         r.facingBack = true;
         continue;
       }
-
-      const stop = this.getCurrentStop(r, progress);
+      const sched = ROUTINE_SCHEDULES[r.id];
+      const stop = sched.find((s) => progress <= s.until) ?? sched[sched.length - 1]!;
       r.activityLabel = stop.activity;
       const dx = stop.x - r.townX;
       const dy = stop.y - r.townY;
@@ -1097,9 +1218,8 @@ export class SilverCreekGame {
       const tx = this.walkTarget.x - this.playerX;
       const ty = this.walkTarget.y - this.playerY;
       const dist = Math.hypot(tx, ty);
-      if (dist <= 5) {
-        this.walkTarget = null;
-      } else {
+      if (dist <= 5) this.walkTarget = null;
+      else {
         dx = tx / dist;
         dy = ty / dist;
       }
@@ -1146,6 +1266,7 @@ export class SilverCreekGame {
     let depSum = 0;
     for (const r of this.residents) {
       r.chattedToday = false;
+      r.helpedToday = false;
       if (!r.loanReadyToVisit) {
         r.visitingBank = false;
         r.visitReason = 'none';
@@ -1162,13 +1283,13 @@ export class SilverCreekGame {
     if (depSum > 0) {
       log.push({
         heading: 'Client Deposits',
-        detail: `${this.getClientsCount()} local account${this.getClientsCount() === 1 ? '' : 's'} brought silver to the vault.`,
+        detail: `${this.getClientsCount()} neighbor${this.getClientsCount() === 1 ? '' : 's'} brought silver to your vault.`,
         cashDelta: depSum,
       });
     } else {
       log.push({
-        heading: 'Quiet Teller Window',
-        detail: 'No residents hold accounts yet. Spend time chatting on Main Street to earn trust.',
+        heading: 'Empty Vault Box',
+        detail: 'Help neighbors on Main Street to earn coin and win your first accounts.',
       });
     }
 
@@ -1178,7 +1299,6 @@ export class SilverCreekGame {
       const r = this.getResident(loan.residentId);
       const repays = loan.outcomeType === 'solid' || (loan.outcomeType === 'tight' && (this.townProsperity >= 22 || loan.secured));
       this.lentOut = Math.max(0, this.lentOut - loan.principal);
-
       if (repays) {
         const payout = loan.principal + loan.interest;
         this.vaultCash += payout;
@@ -1186,13 +1306,13 @@ export class SilverCreekGame {
         if (r) {
           r.rapport = Math.min(100, r.rapport + 12);
           if (r.rapport >= 75) r.stage = 'ally';
-          r.journal.push(`Day ${nextDay}: Repaid "${loan.title}" in full (+$${payout}).`);
+          r.journal.push(`Day ${nextDay}: Repaid "${loan.title}" (+$${payout}).`);
         }
         log.push({ heading: `${loan.residentName} Repaid`, detail: loan.outcomeNoteRepay, cashDelta: payout });
       } else {
         const recovered = loan.secured ? Math.min(loan.principal, loan.collateralValue) : 0;
         this.vaultCash += recovered;
-        if (r) r.journal.push(`Day ${nextDay}: Trouble on "${loan.title}" (recovered $${recovered}).`);
+        if (r) r.journal.push(`Day ${nextDay}: Trouble on "${loan.title}".`);
         log.push({
           heading: `${loan.residentName} Default`,
           detail: `${loan.outcomeNoteTrouble}${recovered > 0 ? ` Collateral recovered $${recovered}.` : ' Unsecured loss.'}`,
@@ -1229,9 +1349,9 @@ export class SilverCreekGame {
 
   toSnapshot(): GameSnapshot {
     return {
-      version: 2,
-      zone: this.zone,
+      version: 3,
       phase: this.phase,
+      zone: this.zone,
       day: this.day,
       clockSec: this.clockSec,
       playerX: this.playerX,
@@ -1243,6 +1363,12 @@ export class SilverCreekGame {
       securityLevel: this.securityLevel,
       townTrust: this.townTrust,
       townProsperity: this.townProsperity,
+      chartered: this.chartered,
+      toldTruthToEvie: this.toldTruthToEvie,
+      toldTruthToCole: this.toldTruthToCole,
+      robberyBeatIdx: this.robberyBeatIdx,
+      nyDepositsTaken: this.nyDepositsTaken,
+      nyServed: this.nyServed,
       residents: this.residents.map((r) => ({
         ...r,
         income: { ...r.income },
@@ -1250,6 +1376,7 @@ export class SilverCreekGame {
         debts: { ...r.debts },
         chatLines: [...r.chatLines],
         journal: [...r.journal],
+        oddJob: r.oddJob ? { ...r.oddJob } : undefined,
         loanOffer: r.loanOffer ? { ...r.loanOffer } : null,
         communityProject: r.communityProject ? { ...r.communityProject } : undefined,
       })),
@@ -1262,20 +1389,29 @@ export class SilverCreekGame {
   loadSnapshot(raw: unknown): boolean {
     if (!raw || typeof raw !== 'object') return false;
     const s = raw as Partial<GameSnapshot>;
-    if (s.version !== 2 || !Array.isArray(s.residents) || s.residents.length === 0) return false;
+    if (s.version !== 3 || !Array.isArray(s.residents) || s.residents.length === 0) return false;
+    this.phase =
+      s.phase === 'ny-rush' || s.phase === 'ny-robbery' || s.phase === 'westbound' || s.phase === 'eveningSummary'
+        ? s.phase
+        : 'playing';
     this.zone = s.zone === 'bank' ? 'bank' : 'town';
-    this.phase = s.phase === 'eveningSummary' ? 'eveningSummary' : 'playing';
     this.day = typeof s.day === 'number' ? s.day : 1;
     this.clockSec = typeof s.clockSec === 'number' ? s.clockSec : 0;
     this.playerX = typeof s.playerX === 'number' ? s.playerX : 320;
     this.playerY = typeof s.playerY === 'number' ? s.playerY : 200;
-    this.vaultCash = typeof s.vaultCash === 'number' ? s.vaultCash : STARTING_CAPITAL;
+    this.vaultCash = typeof s.vaultCash === 'number' ? s.vaultCash : WESTERN_START_CASH;
     this.deposits = typeof s.deposits === 'number' ? s.deposits : 0;
     this.lentOut = typeof s.lentOut === 'number' ? s.lentOut : 0;
     this.targetReservePct = typeof s.targetReservePct === 'number' ? s.targetReservePct : 40;
     this.securityLevel = typeof s.securityLevel === 'number' ? s.securityLevel : 0;
-    this.townTrust = typeof s.townTrust === 'number' ? s.townTrust : 52;
-    this.townProsperity = typeof s.townProsperity === 'number' ? s.townProsperity : 10;
+    this.townTrust = typeof s.townTrust === 'number' ? s.townTrust : 38;
+    this.townProsperity = typeof s.townProsperity === 'number' ? s.townProsperity : 6;
+    this.chartered = Boolean(s.chartered);
+    this.toldTruthToEvie = Boolean(s.toldTruthToEvie);
+    this.toldTruthToCole = Boolean(s.toldTruthToCole);
+    this.robberyBeatIdx = typeof s.robberyBeatIdx === 'number' ? s.robberyBeatIdx : 0;
+    this.nyDepositsTaken = typeof s.nyDepositsTaken === 'number' ? s.nyDepositsTaken : 0;
+    this.nyServed = typeof s.nyServed === 'number' ? s.nyServed : 0;
     this.residents = s.residents;
     this.activeLoans = Array.isArray(s.activeLoans) ? s.activeLoans : [];
     this.eveningLog = Array.isArray(s.eveningLog) ? s.eveningLog : [];
